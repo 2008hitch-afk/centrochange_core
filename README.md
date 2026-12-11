@@ -11,6 +11,7 @@ Gestionale verticale Centro Change (HC-0005), basato su Frappe Framework, ERPNex
 | Decisioni tecniche e Owner | [docs/DECISIONS.md](docs/DECISIONS.md) e decisioni HC-0005 collegate |
 | Requisiti e tracciabilità | [matrice CSV](docs/qa/FUNCTIONAL-COVERAGE-DETAIL.csv), [matrice capability](docs/CAPABILITY-EVALUATION-MATRIX.md) |
 | Stato e lavoro autorizzato | [STATUS.md](docs/STATUS.md) + Issue/PR/CI live pertinenti |
+| Cosa manca e priorità | [ROADMAP.md](docs/ROADMAP.md) |
 | Metodo e sicurezza | [SOP v1.1](SOP-v1.1.md), [SECURITY.md](SECURITY.md), [adozione Factory](docs/factory/ADOPTION-2026-11-03.md) |
 | Esecuzione, backup e verifiche DEV | [infra/README.md](infra/README.md), [runtime baseline](docs/RUNTIME-BASELINE.md), [backup runbook](docs/DEV-BACKUP-RUNBOOK.md) |
 | Interfaccia e direzione visuale | [Design system](docs/ui/CENTROCHANGE-UI-DESIGN-SYSTEM-v1.md), [architettura React](docs/ui/premium-react/ARCHITECTURE-REACT-FRAPPE.md) |
