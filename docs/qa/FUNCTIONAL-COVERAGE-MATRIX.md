@@ -4,9 +4,19 @@ La [matrice CSV](FUNCTIONAL-COVERAGE-DETAIL.csv) è il registro puntuale dei 110
 
 ## Come leggere la matrice
 
-Scope (APPROVATO, RINVIATO, ESCLUSO, NON_AUTORIZZATO, DA_VALIDARE) e stato tecnico (PASS, PARTIAL, FAIL, NOT_TESTED, BLOCKED) sono dimensioni separate. PASS vale solo per la prova esatta, non per l'intero prodotto. BLOCKED può indicare scope differito o dipendenza, non necessariamente bug. Owner acceptance è distinta da CI, clone, DEV/STAGING, merge e produzione.
+La colonna `Scope` riporta il perimetro autorizzato. `Stato` conserva l’esito storico della prova citata. `Stato_consolidamento` valuta il requisito vigente sulla candidata della PR #209. La colonna `Prova_puntuale` identifica revisione, ambiente e scenario quando disponibili. `Gap_da_verificare` descrive l’attività residua. Il rilascio UAT e l’accettazione Owner sono gate distinti.
 
-Se le note del CSV non riflettono una decisione vigente, seguire DECISIONS e la fonte Owner, aprire riconciliazione puntuale e mantenere l'esito della prova fino a nuovo collaudo. Non attribuire nuovi PASS in un refactor documentale.
+| Stato di consolidamento | Criterio |
+|---|---|
+| VERIFIED | Una prova integrata della candidata copre il requisito nel perimetro dichiarato. Per gli ID EXT-007…012 vale il clone sintetico Frappe/MariaDB su 3212722, con Chromium dove pertinente. |
+| IMPLEMENTED_NOT_VERIFIED | Implementazione identificata. Manca una prova integrata del requisito sulla candidata. Sono possibili prove storiche, mock o verifiche del solo codice. |
+| PARTIAL | La prova copre solo una parte del requisito vigente oppure è già identificata una lacuna concreta. |
+| MISSING | È accertata l’assenza dell’implementazione richiesta. |
+| BLOCKED | Un prerequisito esterno impedisce di completare il requisito. Per ACT-021 serve il contratto di handoff contabile. |
+| OUT_OF_SCOPE | Requisito sostituito, rinviato, escluso o non autorizzato per questa consegna. |
+| UNKNOWN | Le informazioni disponibili non consentono di stabilire lo stato. Per CAP-032 va chiarito il perimetro residuo della pipeline Builder. |
+
+[Prova della candidata per archivi, anagrafiche e documenti](https://github.com/2008hitch-afk/centrochange_core/actions/runs/48854787458). Le prove comprendono la stampa A4 delle fatture desktop/mobile e la proiezione Payment Entry lato server. La matrice va aggiornata sullo specifico ID quando cambiano requisito, codice o prove.
 
 ## Aree da verificare
 
