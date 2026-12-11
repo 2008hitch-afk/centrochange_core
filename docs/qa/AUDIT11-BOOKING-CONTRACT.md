@@ -1,7 +1,9 @@
 # AUDIT-11 #201 — Experience-first contract / guest booking
 
-**Status:** IMPLEMENTATION DRAFT / NOT YET OWNER ACCEPTED  
-**Baseline:** `main 26d7dcc` → PR #202, `audit-11/public-first-meeting-two-mode`  
+**Status:** IMPLEMENTATION DRAFT / NOT YET OWNER ACCEPTED
+
+**Baseline:** `main 26d7dcc` → PR #202, `audit-11/public-first-meeting-two-mode`
+
 **Source of truth:** Owner screenshots shared 03/11/2026 and verbal confirmation. The Fresha link is a **layout and workflow reference**, not an SDK, asset source or license for cloning. No Fresha logo, rating or proprietary UI code is used.
 
 ## 1. Outcome and single public journey
