@@ -51,7 +51,8 @@ for doctype in ('Patient','Customer','Healthcare Practitioner','Patient Appointm
 path = Path(frappe.get_site_path('private','files','cc207-commit-proof.txt'))
 print(json.dumps([counts, fingerprint.hexdigest(), hashlib.sha256(path.read_bytes()).hexdigest()]))
 """
-    return json.loads(clone.run_cmd(["docker", "exec", "-i", clone.BACKEND_CONTAINER,
+    return json.loads(clone.run_cmd(["docker", "exec", "-i", "-w", "/home/frappe/frappe-bench/sites",
+                                     clone.BACKEND_CONTAINER,
                                      "/home/frappe/frappe-bench/env/bin/python", "-"], input_str=probe))
 
 
