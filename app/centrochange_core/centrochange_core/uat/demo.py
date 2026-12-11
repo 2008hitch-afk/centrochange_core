@@ -248,9 +248,11 @@ def validate():
     assert not frappe.db.count('GL Entry', {'voucher_no': data['invoices']['Alfa bozza']})
     assert frappe.db.get_value('Purchase Invoice', data['incoming']['payable'], 'outstanding_amount') == 100
     checks.append('native submitted patient balances 60/0, unposted draft and supplier balance 100')
-    assert collections.position(data['patients']['Theta'], fixture['centers'][0])['blocked']
-    assert frappe.db.get_value('CC Payment Notice', {'patient': data['patients']['Theta']}, 'email_state') == 'SIMULATED'
-    checks.append('overdue native patient debt blocks subsequent session; internal/local email trace only')
+    position = collections.position(data['patients']['Theta'], fixture['centers'][0])
+    assert position['blocked'] is False
+    assert any(debt['name'] == data['invoices']['Theta insoluto scaduto']
+               and float(debt['amount']) == 100 for debt in position['debts'])
+    checks.append('overdue native invoice remains visible without a scheduling hold')
     rows = economics.latest_expectations(fixture['centers'][0])
     states = {label: rows[name].state for label, name in data['appointments'].items() if name in rows}
     assert states['Alfa non incassata 1'] == 'OK' and states['Alfa non incassata 2'] == 'SUSPENDED'

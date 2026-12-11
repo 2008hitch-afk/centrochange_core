@@ -2,11 +2,11 @@ export type Row = Record<string, unknown>
 export type Center = { name: string; branch: string }
 export type Practitioner = { name: string; practitioner_name: string; first_name?: string; last_name?: string; status?: string }
 export type Patient = { name: string; patient_name: string; first_name?: string; last_name?: string }
-export type Service = { name: string; cc_service_label?: string; cc_service_item?: string; cc_price_snapshot?: number; cc_currency_snapshot?: string; duration?: number }
+export type Service = { name: string; cc_service_label?: string; cc_service_item?: string; cc_price_snapshot?: number; cc_currency_snapshot?: string; duration?: number; configured_first_meeting_mode?: 'sede' | 'online'; public_first_meeting_mode?: 'sede' | 'online' }
 export type Appointment = { name: string; patient: string; patient_name: string; patient_first_name?: string; patient_last_name?: string; practitioner: string; practitioner_name: string; cc_center: string; appointment_date: string; appointment_time: string; duration: number; status: string; cc_closure_state?: string; cc_economic_state?: string; cc_paid?: number; cc_performed?: number; cc_late_cancellation?: number; cc_service_label?: string; cc_price_snapshot?: number; cc_currency_snapshot?: string; cc_classified_future?: boolean; cc_classified_to_close?: boolean }
 export type PaymentBlocker = { center: string; reference_doctype: 'Sales Invoice' | 'Patient Appointment'; reference_name: string; amount: number; currency: string; due_date: string; original_due_date: string }
 export type ReschedulePaymentBlock = { blocked: boolean; can_override: boolean; debts: PaymentBlocker[] }
-export type Boot = { center: string; centers: Center[]; patients: Patient[]; practitioners: Practitioner[]; services: Service[]; packages: Row[]; payment_methods: string[]; roles: string[]; demo_labels?: Record<string, string> }
+export type Boot = { center: string; centers: Center[]; patients: Patient[]; practitioners: Practitioner[]; services: Service[]; packages: Row[]; payment_methods: string[]; roles: string[]; is_manager?: boolean; demo_labels?: Record<string, string> }
 export type FinanceBoot = { center: string; centers: Center[]; can_write: boolean; is_manager: boolean; customers: Row[]; suppliers: Row[]; accounts: Row[]; practitioners: Practitioner[]; items: Row[]; assignees: string[]; simulation_only: boolean; fiscal_verified: boolean; demo_labels?: Record<string, string> }
 
 const prefix = 'centrochange_core.'
@@ -36,7 +36,27 @@ export async function call<T>(method: string, args: Row = {}, write = false): Pr
   let response: Response
   try { response = await fetch(write ? url : `${url}?${query}`, options) }
   catch { throw new Error('Connessione non disponibile. Riprova.') }
-  const payload = await response.json().catch(() => ({}))
+  let payload = await response.json().catch(() => ({}))
+  // Frappe rejects an invalid CSRF token before executing the requested write.
+  // A concurrent first page load can rotate the session token; refresh the
+  // authenticated same-origin shell and retry that rejected request once only.
+  if (write && (response.status === 400 || response.status === 403) && payload.exc_type === 'CSRFTokenError') {
+    let fresh: Response
+    try { fresh = await fetch('/premium', { credentials: 'same-origin', cache: 'no-store' }) }
+    catch { throw new Error('Connessione non disponibile. Riprova.') }
+    if (!fresh.ok || fresh.redirected || new URL(fresh.url).origin !== location.origin) {
+      throw new Error('Sessione scaduta. Accedi di nuovo.')
+    }
+    const token = new DOMParser().parseFromString(await fresh.text(), 'text/html')
+      .querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content
+    if (!token) throw new Error('Sessione scaduta. Accedi di nuovo.')
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')
+    if (meta) meta.content = token
+    headers['X-Frappe-CSRF-Token'] = token
+    try { response = await fetch(url, options) }
+    catch { throw new Error('Connessione non disponibile. Riprova.') }
+    payload = await response.json().catch(() => ({}))
+  }
   if (!response.ok || payload.exc) {
     if (response.status === 401 || response.status === 403) {
       if (await sessionExpired()) {

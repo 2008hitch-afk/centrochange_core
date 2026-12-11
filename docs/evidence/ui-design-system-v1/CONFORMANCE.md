@@ -9,7 +9,7 @@ Evidence: `docs/evidence/ui-design-system-v1/AGENDA-GRID-ALIGNMENT-2026-10-08.md
 
 Date: **2026-10-08**. Result: **TECHNICAL PASS / READY_FOR_OWNER_UAT**. **OWNER VISUAL UAT REQUIRED**. Issues #76/#77/#75 remain OPEN; PRs #92/#93/#94 remain draft and unmerged. This report supersedes the 7 October identity-pending checkpoints; it does not declare Owner acceptance or GOAL-02 Done.
 
-Authority: [approved v1](../../ui/CENTROCHANGE-UI-DESIGN-SYSTEM-v1.md), #76 authorization. [Implementation and official sources](IMPLEMENTATION.md). No permission, role, center scope, accounting, price, lifecycle or provider delta. No GOAL-03.
+Authority: [approved v1](https://github.com/2008hitch-afk/centrochange_core/blob/a5cd7982506f5ed557a88603b26763ec0af5b16c/docs/ui/CENTROCHANGE-UI-DESIGN-SYSTEM-v1.md), #76 authorization. [Implementation and official sources](IMPLEMENTATION.md). No permission, role, center scope, accounting, price, lifecycle or provider delta. No GOAL-03.
 
 ## Exact candidate / reproducibility
 

@@ -1,6 +1,6 @@
 # AUDIT-04 #167 — installazione DEV e collaudo tecnico
 
-**Esito:** `DEV_INSTALLED_READY_FOR_OWNER_UAT`. Owner acceptance e merge: **PENDING**. Questo rapporto aggiorna le fotografie preinstallazione in [review tecnica](AUDIT-04-PATIENTS-TECHNICAL-REVIEW.md) e [remediation UX](AUDIT-04-UX-REMEDIATION.md), senza cancellarne la cronologia.
+Questo collaudo riguarda l’installazione del 23/10. Le decisioni UX vigenti sono in [DECISIONS](../DECISIONS.md). Il codice e le prove di quella versione sono nella [PR #168](https://github.com/2008hitch-afk/centrochange_core/pull/168).
 
 ## Sorgente e runtime
 

@@ -2,6 +2,15 @@ name: AUDIT-10 isolated Frappe and browser
 on:
   pull_request:
     branches: [main]
+    paths:
+      - ".github/scripts/install-chromium.sh"
+      - "app/centrochange_core/**"
+      - "frontend/premium/**"
+      - "infra/Dockerfile.single-stack-full"
+      - "infra/full-single-stack-manifest.json"
+      - "infra/test_audit09_isolated_clone.py"
+      - "infra/*audit10*"
+      - ".github/workflows/audit10-isolated.yml"
 permissions:
   contents: read
 concurrency:
@@ -9,12 +18,13 @@ concurrency:
   cancel-in-progress: true
 jobs:
   isolated-audit10:
-    if: github.head_ref == 'issue-190/access-audit' && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
+          ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -26,7 +36,7 @@ jobs:
         working-directory: frontend/premium
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
-          npx playwright install --with-deps chromium
+          bash "$GITHUB_WORKSPACE/.github/scripts/install-chromium.sh"
           npm run typecheck
           npm run build
       - name: Verify source parity

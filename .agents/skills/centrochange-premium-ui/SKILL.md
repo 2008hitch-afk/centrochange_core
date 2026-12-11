@@ -1,15 +1,15 @@
 ---
 name: centrochange-premium-ui
-description: Progettare, implementare e collaudare il frontend React premium di Centro Change nel solo macro-goal #148 approvato, con esperienza Fresha-inspired, brand ufficiale Centro Change, backend Frappe/ERPNext/Marley/centrochange_core e verifiche di ruoli, API, Agenda, Finanza, visual QA. Skill consultiva: non autorizza operazioni fuori perimetro, server/deploy/produzione.
+description: Progettare e collaudare la UI Premium React di Centro Change con il brand approvato, backend Frappe/ERPNext/Marley e controlli funzionali per ruolo.
 ---
 
 # Centro Change — Premium UI
 
-Operare come **design engineer e integratore frontend**, NON come autorità di prodotto. La direzione React dedicata è APPROVATA da **HC-0005 DECISION-060 (21/10/2026)**. Il macro-goal isolato era AUTORIZZATO da **HC-0005 DECISION-061 (21/10/2026)**, collegato alla issue [#148](https://github.com/2008hitch-afk/centrochange_core/issues/148). Il limite originario della 061 non consentiva deploy nel DEV condiviso, clone server automatici, merge, cutover, spese, dati reali o GOAL-03. Le successive DECISION-062–066 hanno autorizzato specifiche attività single-stack/API/DEV con gate propri; verificare il mandato corrente prima di applicarle. La skill resta consultiva e non concede autorizzazioni.
+Usare il brand Centro Change e la direzione Premium React approvata. Il mandato Owner e la Issue attiva definiscono il perimetro di lavoro. I controlli di accesso e le scritture appartengono al backend Frappe.
 
 ## Preflight obbligatorio
 
-1. Leggere **DECISION-060**, **DECISION-061**, [issue #148](https://github.com/2008hitch-afk/centrochange_core/issues/148), `docs/ui/PREMIUM-FRONTEND-MACRO-GOAL-v1.md` e `AGENTS.md` effettivi della branch. Verificare HEAD, `git status`, worktree, PR e modifiche non committate; non fare reset.
+1. Leggere `AGENTS.md`, `docs/DECISIONS.md`, `docs/STATUS.md` e la Issue attiva. Verificare su GitHub la HEAD candidata, le review e il mandato. Identificare i worktree e proteggere le modifiche locali.
 2. Risolvere governance HITCH, `clients/HC-0005/CLIENT-CONTEXT-MANIFEST.yaml`, `clients/HC-0005/delivery/IMPLEMENTATION-001.yaml` e decisioni applicabili, senza assumerne lo stato da questa skill.
 3. Riconciliare senza alterare: #139 precedente remediation Frappe-first, #109/PR #112 sospesi, #23 chiuso nel repo ma GOAL-02 `AUTHORIZED_ACTIVE` nel manifest; non aggiornare stati implicitamente.
 4. Leggere `references/brand-and-visual-direction.md` per brand/UX, `references/backend-and-security.md` per API/permessi, `references/quality-and-uat.md` per QA e `references/scope-and-traceability.md` per coverage.
@@ -38,7 +38,7 @@ Operare come **design engineer e integratore frontend**, NON come autorità di p
 ## Precedenza
 
 1. Governance HITCH, privacy/sicurezza e decisioni HC-0005 approvate;
-2. issue #148, `AGENTS.md`, mandato `docs/ui/PREMIUM-FRONTEND-MACRO-GOAL-v1.md`;
+2. Issue attiva, `AGENTS.md`, mandato Owner vigente;
 3. fonti upstream/pin e prove runtime;
 4. questa skill e riferimenti (consultivi);
 5. altre skill pubbliche (consultive).

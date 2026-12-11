@@ -4,7 +4,7 @@ Components are in `frontend/premium/src/ui.tsx` and assembled in `main.tsx` / `v
 
 | Component | Contract | Current evidence |
 |---|---|---|
-| Shell/sidebar/topbar | role-aware menu, center switch, logout, search entry, responsive overlay | mocked desktop/mobile browser PASS |
+| Shell/sidebar/topbar | role-aware menu, center switch, logout, responsive overlay | mocked desktop/mobile browser PASS |
 | Heading, Button, Chip | shared visual hierarchy, states, semantic button | screenshot reviewed |
 | Metric, DataTable | financial and operational summaries; keyboard rows | mocked browser PASS for Agenda/Finance |
 | Modal, Drawer | booking and details, Escape close | booking/drawer browser PASS |

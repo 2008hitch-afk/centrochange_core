@@ -1,6 +1,6 @@
 # Design System v1 — implementation, 8 October 2026
 
-Authority: `docs/ui/CENTROCHANGE-UI-DESIGN-SYSTEM-v1.md`, Owner authorization under #76. PR #92 supplies shared UI; #93 and #94 remain stacked, draft, unmerged. Technical acceptance is distinct from Owner UAT.
+Authority: [UI v1 at the tested revision](https://github.com/2008hitch-afk/centrochange_core/blob/a5cd7982506f5ed557a88603b26763ec0af5b16c/docs/ui/CENTROCHANGE-UI-DESIGN-SYSTEM-v1.md), Owner authorization under #76. PR #92 supplies shared UI; #93 and #94 remain stacked, draft, unmerged. Technical acceptance is distinct from Owner UAT.
 
 ## Shared implementation
 

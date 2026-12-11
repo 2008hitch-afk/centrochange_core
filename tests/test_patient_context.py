@@ -1,4 +1,4 @@
-"""Offline check that Manager reads still require a current patient/center link."""
+"""Offline authorization checks for patient context and private notes."""
 import importlib.util
 from pathlib import Path
 import sys
@@ -52,6 +52,42 @@ class PatientContextTests(unittest.TestCase):
             self.notes.require_context('PAT-A', 'CENTER-A')
         self.assertEqual(rows.call_args.args, ('CC Patient Assignment',))
         self.assertEqual(rows.call_args.kwargs['filters'], {'patient': 'PAT-A', 'center': 'CENTER-A', 'active': 1})
+
+
+    def configure_private_scope(self):
+        self.notes.frappe.session = types.SimpleNamespace(user='author')
+        self.notes.enabled = lambda user: True
+        self.notes.roles = lambda user: ['CC Professional']
+        self.notes.practitioner_for = lambda user: 'practitioner'
+        self.notes.centers = lambda user: ['center']
+        self.notes.patient_names = lambda user: ['patient']
+        self.notes.patient_contexts = lambda user: {('patient', 'center')}
+
+    def test_private_note_requires_its_recorded_author_and_current_assignment(self):
+        self.configure_private_scope()
+        self.notes.current_rows = lambda *args, **kwargs: ['assignment']
+        note = types.SimpleNamespace(patient='patient', center='center', practitioner='practitioner')
+        self.assertFalse(self.notes.private_permission(note, ptype='read'))
+        for author in (None, '', 'other-account', 'author'):
+            with self.subTest(author=author):
+                note.authored_by = author
+                self.assertEqual(self.notes.private_permission(note, ptype='read'), author == 'author')
+        self.notes.current_rows = lambda *args, **kwargs: []
+        self.assertFalse(self.notes.private_permission(note, ptype='read'))
+
+    def test_private_list_filters_by_effective_user_before_fetching_names(self):
+        self.configure_private_scope()
+        self.notes.names_condition = lambda doctype, names: names
+        for requested_user in (None, 'explicit-account'):
+            with self.subTest(requested_user=requested_user):
+                with patch.object(self.notes, 'current_rows', return_value=[]) as rows:
+                    self.assertEqual(self.notes.private_query(requested_user), [])
+                self.assertEqual(rows.call_args.args, ('CC Private Note', {
+                    'authored_by': requested_user or 'author', 'practitioner': 'practitioner',
+                    'center': ['in', ['center']], 'patient': ['in', ['patient']],
+                }))
+        self.notes.practitioner_for = lambda user: None
+        self.assertEqual(self.notes.private_query(), '1=0')
 
 
 if __name__ == '__main__':

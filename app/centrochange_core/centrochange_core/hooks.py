@@ -11,6 +11,9 @@ after_install = ["centrochange_core.security.install.configure", "centrochange_c
 before_migrate = ["centrochange_core.security.install.ensure_roles", "centrochange_core.finance.install.ensure_roles"]
 after_migrate = ["centrochange_core.security.install.configure", "centrochange_core.operations.install.configure", "centrochange_core.finance.install.configure"]
 after_migrate.append("centrochange_core.operations.client_landing.configure_existing_users")
+# Frappe 16 syncs Scheduled Job Type before after_migrate. Disable the native
+# Healthcare daily status writer; CC automation.catch_up owns session lifecycle.
+after_migrate.append("centrochange_core.scheduling.native_scheduler.configure")
 add_to_apps_screen = [{"name": "centrochange_core", "title": "Centro Change", "route": "/app/cc-unified-desk", "has_permission": "centrochange_core.operations.client_landing.app_visible"}]
 before_request = ["centrochange_core.finance.request_guard.before_request", "centrochange_core.security.diagnostics.before_request", "centrochange_core.security.api.before_request", "centrochange_core.operations.notes.request_guard"]
 
@@ -113,6 +116,7 @@ for dt,query in [('Bank Transaction','bank_transaction_query'),('Bank Account','
 for dt,query in [('CC Payment Agreement','agreement_query'),('CC Payment Override','override_query'),('CC Payment Notice','notice_query')]:
     permission_query_conditions[dt]='centrochange_core.finance.collections.'+query
     has_permission[dt]='centrochange_core.finance.collections.permission'
+# Frappe deletes this job's log history on migration if the registered method disappears.
 scheduler_events['cron']['*/5 * * * *'].append('centrochange_core.finance.collections.catch_up')
 
 permission_query_conditions['CC Incoming Invoice']='centrochange_core.finance.incoming.query'
@@ -188,3 +192,11 @@ after_request.append("centrochange_core.operations.client_landing.redirect_launc
 doc_events["User"]["on_update"] = [doc_events["User"]["on_update"], "centrochange_core.operations.client_landing.configure_user"]
 before_request.append("centrochange_core.operations.website_brand.login_language")
 after_request.append("centrochange_core.operations.client_landing.redirect_legacy_operational_routes")
+
+# Keep the customer-facing spelling on the established public booking route.
+website_redirects = [{
+    "source": "/primo-incontro",
+    "target": "/primo_incontro",
+    "redirect_http_status": 302,
+    "forward_query_parameters": True,
+}]

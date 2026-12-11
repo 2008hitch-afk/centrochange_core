@@ -4,7 +4,10 @@
 The manifest belongs *inside* the encrypted checkpoint. Never print its paths or
 file contents in command output: private/files and private/uat are sensitive.
 """
+from contextlib import contextmanager
+import shutil
 import hashlib
+from collections import Counter
 import gzip
 import json
 import os
@@ -19,10 +22,15 @@ ASSET_LINK = "/home/frappe/frappe-bench/assets"  # pinned image build output
 REQUIRED = {
     "sites/apps.json", "sites/apps.txt", "sites/common_site_config.json",
     "sites/centrochange.local/site_config.json",
-    "sites/centrochange.local/private/uat/demo.json",
-    "sites/centrochange.local/builder_analytics.duckdb",
-    "sites/centrochange.local/touched_tables.json",
 }
+REQUIRED_DIRECTORIES = {"sites/centrochange.local/private/files", "sites/centrochange.local/public/files"}
+
+
+def _check_required(entries):
+    if any(entries.get(name, {}).get("kind") != "file" for name in REQUIRED):
+        raise ValueError("Missing required Site state")
+    if any(entries.get(name, {}).get("kind") != "dir" for name in REQUIRED_DIRECTORIES):
+        raise ValueError("Missing required Site file directory")
 
 
 def _digest(stream):
@@ -98,8 +106,7 @@ def tar_manifest(archive):
             entries[name] = entry
     if entries.get("sites", {}).get("kind") != "dir":
         raise ValueError("Missing sites root")
-    if any(entries.get(name, {}).get("kind") != "file" for name in REQUIRED):
-        raise ValueError("Missing required Site state, including private UAT manifest")
+    _check_required(entries)
     return {"format": 1, "entries": entries}
 
 
@@ -129,8 +136,7 @@ def tree_manifest(root):
         else:
             raise ValueError("Special file in Site tree")
     visit(root, "sites")
-    if any(entries.get(name, {}).get("kind") != "file" for name in REQUIRED):
-        raise ValueError("Missing required Site state, including private UAT manifest")
+    _check_required(entries)
     return {"format": 1, "entries": entries}
 
 
@@ -200,18 +206,38 @@ def load_manifest(path):
     return result
 
 
-def verify_bundle(archive, expected_components=None):
+@contextmanager
+def verified_components(archive, expected_components=None, *, temp_root=None):
     """Verify a decrypted outer checkpoint before any restore command runs."""
     files = {}
-    with tempfile.TemporaryDirectory(prefix="cc148-verify-") as temporary:
+    expected_sizes = None
+    if expected_components is not None:
+        if (len(expected_components) != 6 or any(
+                not isinstance(item.get("size"), int) or isinstance(item.get("size"), bool)
+                or item["size"] < 0 for item in expected_components)):
+            raise ValueError("Invalid checkpoint component size inventory")
+        expected_sizes = Counter(item["size"] for item in expected_components)
+    with tempfile.TemporaryDirectory(prefix="cc148-verify-", dir=temp_root) as temporary:
         os.chmod(temporary, 0o700)
         with tarfile.open(archive, "r:") as source:
+            members = []
+            names = set()
             for member in source:
                 name = member.name
                 if (name != Path(name).name or name in ("", ".", "..") or
                         "\\" in name or any(ord(c) < 32 for c in name) or
-                        name in files or not member.isfile()):
+                        name in names or not member.isfile() or len(members) >= 6):
                     raise ValueError("Unsafe outer checkpoint archive")
+                if expected_sizes is not None:
+                    if not expected_sizes[member.size]:
+                        raise ValueError("Checkpoint component size mismatch")
+                    expected_sizes[member.size] -= 1
+                names.add(name)
+                members.append(member)
+            if len(members) != 6:
+                raise ValueError("Incomplete checkpoint component count")
+            for member in members:
+                name = member.name
                 target = Path(temporary) / name
                 data = source.extractfile(member)
                 if data is None:
@@ -250,8 +276,13 @@ def verify_bundle(archive, expected_components=None):
                 raise ValueError("Checkpoint component hash or size mismatch")
         manifest = load_manifest(files["site-manifest.json"])
         result = compare(manifest, tar_manifest(files["site-tree.tar"]))
-        return {"components": len(files), "site_entries": result["entries_checked"],
-                "site_files": result["files_checked"]}
+        yield files, {"components": len(files), "site_entries": result["entries_checked"],
+                      "site_files": result["files_checked"]}
+
+
+def verify_bundle(archive, expected_components=None, *, temp_root=None):
+    with verified_components(archive, expected_components, temp_root=temp_root) as (_, result):
+        return result
 
 
 def _file_digest(path):
@@ -259,7 +290,8 @@ def _file_digest(path):
         return _digest(data)
 
 
-def verify_encrypted(encrypted, key, inventory):
+@contextmanager
+def open_encrypted(encrypted, key, inventory, *, temp_root=None):
     """Check ciphertext fingerprint, decrypt privately, then validate every member."""
     for value in (encrypted, key, inventory):
         path = Path(value).resolve()
@@ -274,19 +306,32 @@ def verify_encrypted(encrypted, key, inventory):
         raise ValueError("Encrypted checkpoint hash mismatch")
     if not report.get("components"):
         raise ValueError("Checkpoint inventory or private key mode invalid")
-    with tempfile.TemporaryDirectory(prefix="cc148-decrypt-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="cc148-decrypt-", dir=temp_root) as temporary:
         os.chmod(temporary, 0o700)
         home = Path(temporary) / "gnupg"
         home.mkdir(mode=0o700)
         clear = Path(temporary) / "backup.tar"
+        sizes = [item["size"] for item in report["components"]]
+        if len(sizes) != 6 or any(type(size) is not int or size < 0 for size in sizes):
+            raise ValueError("Invalid checkpoint component size inventory")
+        # Six tar members, including extended headers and record padding.
+        limit = sum(sizes) + 1024 * 1024
+        if shutil.disk_usage(temporary).free < limit * 2:
+            raise ValueError("Insufficient space for authenticated checkpoint and components")
         result = subprocess.run([
-            "gpg", "--homedir", str(home), "--batch", "--yes", "--pinentry-mode", "loopback",
+            "gpg", "--max-output", str(limit), "--homedir", str(home), "--batch", "--yes", "--pinentry-mode", "loopback",
             "--passphrase-file", str(key), "--decrypt", "--output", str(clear), str(encrypted)
         ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
         if result.returncode:
             raise ValueError("Checkpoint decryption failed")
         os.chmod(clear, 0o600)
-        return verify_bundle(clear, report["components"])
+        with verified_components(clear, report["components"], temp_root=temporary) as verified:
+            yield verified
+
+
+def verify_encrypted(encrypted, key, inventory, *, temp_root=None):
+    with open_encrypted(encrypted, key, inventory, temp_root=temp_root) as (_, result):
+        return result
 
 
 if __name__ == "__main__":

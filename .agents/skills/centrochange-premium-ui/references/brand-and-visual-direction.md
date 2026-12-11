@@ -8,7 +8,7 @@
 - UX ispiratrice (non risorsa da copiare): https://www.fresha.com/
 - UI library candidata: https://www.untitledui.com/react
 - Calendar candidato: https://fullcalendar.io/ — verificare licenze Standard e Scheduler prima d'uso.
-- Vecchia spec: `docs/ui/CENTROCHANGE-UI-DESIGN-SYSTEM-v1.md` è storica e superata per l'interfaccia React dove confligge con DECISION-060; non importare Tabler come obbligo.
+- Per i componenti React usare il [catalogo](../../../../docs/ui/premium-react/COMPONENT-CATALOG.md) e i [token del prodotto](../../../../docs/ui/premium-react/DESIGN-TOKENS.md).
 
 ## Audit brand
 

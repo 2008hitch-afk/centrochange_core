@@ -1,14 +1,14 @@
-# Centro Change — implemented DEV architecture
+# Centro Change — Architecture
 
-**Status: IMPLEMENTED DEV / GOAL-01 DONE / DEV PASS.**
+Frappe/ERPNext/Marley are the authoritative backend; Premium React is the single client-facing management interface. This document describes component responsibilities, not the live release. See [current decisions](docs/DECISIONS.md) and [operational status](docs/STATUS.md) for requirements, candidate gaps and verification.
 
-The approved scope and native/extension/custom boundaries remain those of [the implementation baseline](docs/MVP-IMPLEMENTATION-BASELINE-v0.1.md), [capability map](docs/MVP-IMPLEMENTATION-CAPABILITY-MAP-v0.1.yaml) and HC-0005 delivery decisions. Current implementation evidence is in [the GOAL-01 report](docs/MVP-GOAL-COMPLETION-REPORT-2026-10-05.md). This document records implementation; it does not authorize architecture, fiscal or production changes.
+The Vite application under `frontend/premium` builds separate workspace and public booking entry points. Frappe serves them from the same Site and supplies the workspace session and CSRF token. React calls the same-origin domain APIs. The scoped archive exposes five catalogues and four financial document lists. Patient and practitioner records open in their dedicated views.
 
 ## Native ownership
 
 Frappe owns authentication, User/Role primitives, permission hooks, private File storage, Communication/Notification Log, scheduler/queues and native backup. ERPNext owns Company, Customer, Supplier, Account, Cost Center, Item/Item Price/Price List, Mode of Payment, Sales Invoice, Purchase Invoice, Payment Entry, Bank/Bank Account/Bank Transaction, GL and Payment Ledger. Marley Healthcare owns the central Patient, Healthcare Practitioner identity, canonical Patient Appointment, Practitioner Schedule and Practitioner Availability. Branch is the shared center registry; explicit native Cost Center/Company mappings carry accounting context.
 
-No upstream core is patched. Supported doctype mixins, events, permission queries and whitelisted-method overrides implement the required guards in `centrochange_core`. Exact pinned versions and commits are in `infra/Dockerfile` and `infra/compose.yaml`.
+No upstream core is patched. Supported doctype mixins, events, permission queries and whitelisted-method overrides implement the required guards in `centrochange_core`. The candidate image pins its upstream base and application commits in [Dockerfile.single-stack-full](infra/Dockerfile.single-stack-full). The [source manifest](infra/full-single-stack-manifest.json) records the application hashes. The [UAT maintenance runbook](infra/README.md) identifies the installed topology and image checks.
 
 ## Operational extensions
 
@@ -22,7 +22,7 @@ Operational paid status is an audited fact, not accounting settlement. Package b
 
 `CC Economic Source Link` freezes session and accounting context and links native document lines; it is a bridge, not accounting truth. Explicit mapping/review services control native invoice drafts, submit, payments, cancellation, credit and amendment. Bank import uses native Bank Transaction; suggestions never auto-post, and human selection records native allocations/payments with replay protection.
 
-Payment agreements retain Immediate/Month End/Specific Date terms. Previous unpaid debt blocks a subsequent booking/performance unless an authorized, audited reason and extended deadline are recorded. Original native debt remains. Local patient email traces are simulated native Communication; no real SMTP delivery is claimed.
+Payment agreements retain Immediate/Month End/Specific Date terms. The current operational contract permits ordinary unpaid positions without blocking booking, rescheduling or closure; outstanding balances remain traceable. Candidate implementation is tracked in STATUS. Local patient email traces are simulated native Communication; no real SMTP delivery is claimed.
 
 Incoming XML is bounded, fictional and privately retained with immutable hash/identity. Explicit supplier/line/account/tax review precedes native Purchase Invoice creation. Compensation rules and snapshots are explicit and parametric; missing rules or a missing explicit professional threshold produce unknown amounts and administrative review, never implicit zero. HC-0005 DECISION-054 supplies a versioned non-negative threshold per professional, counted separately per patient/professional pair. Chronological unpaid sessions up to N mature; excess positions remain SUSPENDED. Native payment changes and scheduled reconciliation append deterministic reevaluations and update one condition per session. Management-only audited overrides preserve original unpaid/threshold/rule/source facts. Expected/received comparison reads native Supplier invoices. The condition-based queue supports assignment, priority, deadlines, defer/reappearance and automatic resolution when the underlying condition clears.
 
@@ -36,12 +36,12 @@ TS separately retains exact source/invoice/patient, explicit fictional expense c
 
 ## Interfaces and runtime
 
-`/centrochange`, `/finanza` and `/primo_incontro` compose guarded APIs; supported native Desk pages handle accounting/catalog/identity administration. Browser controls never substitute for server authorization. Finance responses from an older request/center/view cannot overwrite the current view.
+Premium React composes guarded Frappe APIs; native Frappe login and technical-only Desk remain available. Public first-meeting ingress is separate; verify actual route/configuration against the installed release. Browser controls never substitute for server authorization. Finance responses from an older request/center/view cannot overwrite the current view.
 
 The isolated `centrochange-dev` Compose project uses pinned images/apps, localhost HTTP, private DB/Redis networks and four dedicated named volumes. Fresh bootstrap completes native ERPNext setup, installs all apps, migrates, builds/exposes assets and starts backend, frontend, scheduler, two workers and WebSocket. The final candidate uses a committed image without source binds; the separately versioned development overlay is only for development/debugging. Empty-volume database startup has an initial health grace period and becomes healthy as soon as checks succeed.
 
 ## Verification and boundaries
 
-Versioned direct, actual HTTP and pinned Playwright harnesses exercise nonempty authorized/unauthorized paths, concurrency, native money trace, corrections, privacy, idempotency and worker execution. Direct fixtures fully roll back and clear callbacks; HTTP/browser fixtures use exact synthetic ownership cleanup. Source-byte parity, fresh runtime snapshots and destroy/recreate equivalence are separate evidence. Native backup is encrypted/integrity checked outside Git; restore/DR and upgrades remain deferred.
+Versioned direct, actual HTTP and pinned Playwright harnesses exercise nonempty authorized/unauthorized paths, concurrency, native money trace, corrections, privacy, idempotency and worker execution. Direct fixtures fully roll back and clear callbacks; HTTP/browser fixtures use exact synthetic ownership cleanup. Source-byte parity, fresh runtime snapshots and destroy/recreate equivalence are separate evidence. Native backup is encrypted/integrity checked outside Git; specific restore evidence does not establish full disaster-recovery or upgrade readiness.
 
-GOAL-01 is DEV and synthetic only. It does not authorize UAT, real data/providers, real SdI/TS traffic or production. Open policy values and later-goal recommendations are recorded explicitly in the completion report. Technical controls alone are not a compliance certification.
+DEV/test use synthetic data only. Real data, real fiscal transmissions and production require specific authorization and verification. Technical controls alone are not a compliance certification.
