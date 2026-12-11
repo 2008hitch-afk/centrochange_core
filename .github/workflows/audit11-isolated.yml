@@ -9,6 +9,8 @@ on:
       - "app/centrochange_core/centrochange_core/scheduling/public_booking.py"
       - "app/centrochange_core/centrochange_core/scheduling/public_offer.py"
       - "app/centrochange_core/centrochange_core/operations/booking_confirmation.py"
+      - "app/centrochange_core/centrochange_core/hooks.py"
+      - "tests/test_public_booking_url_runtime.py"
       - "infra/full-single-stack-manifest.json"
 permissions:
   contents: read
@@ -17,7 +19,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   isolated-audit11:
-    if: contains(fromJSON('[202, 209]'), github.event.pull_request.number) && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
