@@ -4,13 +4,13 @@ La [matrice CSV](FUNCTIONAL-COVERAGE-DETAIL.csv) è il registro puntuale dei 110
 
 ## Come leggere la matrice
 
-La colonna `Scope` riporta il perimetro autorizzato. `Stato` conserva l’esito storico della prova citata. `Stato_consolidamento` valuta il requisito vigente sulla candidata della PR #209. La colonna `Prova_puntuale` identifica revisione, ambiente e scenario quando disponibili. `Gap_da_verificare` descrive l’attività residua. Il rilascio UAT e l’accettazione Owner sono gate distinti.
+La colonna `Scope` riporta il perimetro autorizzato. `Stato` conserva l’esito storico della prova citata. `Stato_consolidamento` valuta il requisito vigente sulla candidata della PR #209. La colonna `Prova_puntuale` identifica revisione, ambiente e scenario quando disponibili. `Gap_da_verificare` descrive l’attività residua. Per le interfacce UI il contratto Factory richiede l’accettazione finale Owner prima dello stato VERIFIED.
 
 | Stato di consolidamento | Criterio |
 |---|---|
-| VERIFIED | Una prova integrata della candidata copre il requisito nel perimetro dichiarato. Per gli ID EXT-007…012 vale il clone sintetico Frappe/MariaDB su 3212722, con Chromium dove pertinente. |
+| VERIFIED | Una prova integrata della candidata copre il requisito nel perimetro dichiarato e sono soddisfatti i relativi gate di accettazione. |
 | IMPLEMENTED_NOT_VERIFIED | Implementazione identificata. Manca una prova integrata del requisito sulla candidata. Sono possibili prove storiche, mock o verifiche del solo codice. |
-| PARTIAL | La prova copre solo una parte del requisito vigente oppure è già identificata una lacuna concreta. |
+| PARTIAL | La prova copre solo una parte del requisito vigente oppure resta un gap funzionale o di collaudo. Per EXT-007…012 la prova sul clone è superata e manca l’accettazione finale Owner delle interfacce sulla candidata. |
 | MISSING | È accertata l’assenza dell’implementazione richiesta. |
 | BLOCKED | Un prerequisito esterno impedisce di completare il requisito. Per ACT-021 serve il contratto di handoff contabile. |
 | OUT_OF_SCOPE | Requisito sostituito, rinviato, escluso o non autorizzato per questa consegna. |
