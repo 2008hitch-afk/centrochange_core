@@ -52,7 +52,7 @@ def deliver(name):
 
     frappe.db.savepoint('cc_confirmation_delivery')
     try:
-        frappe.sendmail(
+        queued = frappe.sendmail(
             recipients=[doc.recipient],
             subject='Centro Change — Conferma primo incontro',
             message=doc.message,
@@ -60,6 +60,8 @@ def deliver(name):
             reference_name=doc.appointment,
             now=False
         )
+        if not queued:
+            raise RuntimeError('Email queue entry was not created')
     except Exception as exc:
         frappe.db.rollback(save_point='cc_confirmation_delivery')
         with internal_write('cc_confirmation_write'):

@@ -150,7 +150,7 @@
     "centrochange_core/modules.txt": "4d57c082b6c343d0ef5c2a55421db6fd74f5ff231819ac73aaa01c91c8900e70",
     "centrochange_core/operations/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "centrochange_core/operations/automation.py": "9c1d607bd2be1dd5cf1b8d9b88774fec9b5f9baef88200fb7718a9251d20ff91",
-    "centrochange_core/operations/booking_confirmation.py": "0b35f1a2f752b2e4c0566f7fead14686904db3390f00c3b8f325c88175c00834",
+    "centrochange_core/operations/booking_confirmation.py": "d21e8921360862309e89d8dad69f6fd52dd6b37c54224a9c23b80eb719ccbce9",
     "centrochange_core/operations/client_landing.py": "0e1187aa6897cda4299b9443fe5895eb5026976132efedf1ebf3dca6de1401ff",
     "centrochange_core/operations/confirmation_acceptance.py": "cc54bcf83f0d7b7d5a4de4acb14c2d0cf4eb485d62a9f05f8d13d00950a6f399",
     "centrochange_core/operations/dev_acceptance.py": "c066cdda49453d804df5eb6ec5fdedb87c0483466ff62bad83e64bbef9f4179c",
