@@ -146,7 +146,7 @@
     "centrochange_core/finance/threshold_acceptance.py": "ae4ee14142bb10dc7a6ba16bc63bbc014511ee0fc7ec6ce460f8549a51a5a002",
     "centrochange_core/finance/ts.py": "566b0dd31fe5060516b44d5d1626304a78b9d028aaec24f249a8da09f3e52acd",
     "centrochange_core/finance/ts_acceptance.py": "30df4588bf4a7fd81668565b508621cccf842cadbd7d90551f372fa99e5d1edd",
-    "centrochange_core/hooks.py": "0123df2f43c9831ccc7ec8633aa676504745af41fb54ecfcfa6da38b83c5fa05",
+    "centrochange_core/hooks.py": "74de4b64301cd66a0bbca0761d4fc946e3366f98698a7def7e06514e5fa432a3",
     "centrochange_core/modules.txt": "4d57c082b6c343d0ef5c2a55421db6fd74f5ff231819ac73aaa01c91c8900e70",
     "centrochange_core/operations/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "centrochange_core/operations/automation.py": "9c1d607bd2be1dd5cf1b8d9b88774fec9b5f9baef88200fb7718a9251d20ff91",
