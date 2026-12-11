@@ -217,16 +217,24 @@ def verify_bundle(archive, expected_components=None, *, temp_root=None):
     with tempfile.TemporaryDirectory(prefix="cc148-verify-", dir=temp_root) as temporary:
         os.chmod(temporary, 0o700)
         with tarfile.open(archive, "r:") as source:
+            members = []
+            names = set()
             for member in source:
                 name = member.name
                 if (name != Path(name).name or name in ("", ".", "..") or
                         "\\" in name or any(ord(c) < 32 for c in name) or
-                        name in files or not member.isfile() or len(files) >= 6):
+                        name in names or not member.isfile() or len(members) >= 6):
                     raise ValueError("Unsafe outer checkpoint archive")
                 if expected_sizes is not None:
                     if not expected_sizes[member.size]:
                         raise ValueError("Checkpoint component size mismatch")
                     expected_sizes[member.size] -= 1
+                names.add(name)
+                members.append(member)
+            if len(members) != 6:
+                raise ValueError("Incomplete checkpoint component count")
+            for member in members:
+                name = member.name
                 target = Path(temporary) / name
                 data = source.extractfile(member)
                 if data is None:

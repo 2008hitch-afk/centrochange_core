@@ -134,8 +134,7 @@ class SiteCheckpointTests(unittest.TestCase):
 
     def test_bundle_rejects_unexpected_component_size_before_extracting(self):
         outer, components = self._complete_bundle()
-        for component in components:
-            component["size"] += 1
+        components[-1]["size"] += 1
         with patch.object(tarfile.TarFile, "extractfile", side_effect=AssertionError("unexpected extraction")):
             with self.assertRaisesRegex(ValueError, "component.*size"):
                 verify_bundle(outer, components, temp_root=self.root)
