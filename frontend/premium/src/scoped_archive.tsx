@@ -1,14 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { ArrowRight, Printer, Search } from 'lucide-react'
-import { displayDate, money, recentPaymentStart, requestKey, romeToday, type Boot, type FinanceBoot, type Practitioner, type Row } from './api'
+import { displayDate, money, recentPaymentStart, requestKey, romeToday, type Boot, type FinanceBoot, type Row } from './api'
 import { archiveDetail, createArchive, creatableKinds, documentDetail, documentPreview, editableKinds, financeKinds, listArchive, saveArchive, type ArchiveKind, type ArchiveRecord, type FinanceDocument, type PrintPreview } from './scoped_api'
 import { Button, DataTable, DateInput, Empty, Field, FormError, Heading, Modal, SearchableSelect } from './ui'
 import { financeFieldValue } from './finance_locale'
-import { demoPatient, demoText, syntheticCode, syntheticLetter } from './demo_labels'
-import { centerNameFor, practitionerName } from './display_names'
+import { demoText, syntheticCode, syntheticLetter } from './demo_labels'
+import { centerNameFor } from './display_names'
 
 type FieldSpec = { key: string; label: string; edit?: boolean; required?: boolean; kind?: 'text' | 'number' | 'email' | 'select'; values?: { value: string; label: string }[] }
-type Spec = { kind: ArchiveKind; label: string; group: string; fields: FieldSpec[] }
+type ScopedArchiveKind = Exclude<ArchiveKind, 'Patient' | 'Healthcare Practitioner'>
+type Spec = { kind: ScopedArchiveKind; label: string; group: 'Catalogo' | 'Finanza'; fields: FieldSpec[] }
 const status: FieldSpec = { key: 'enabled', label: 'Stato', edit: true, kind: 'select', values: [{ value: '1', label: 'Attivo' }, { value: '0', label: 'Disattivato' }] }
 const specs: Spec[] = [
   { kind: 'Item', label: 'Articoli', group: 'Catalogo', fields: [{ key: 'item_name', label: 'Articolo', edit: true, required: true }, { key: 'item_group', label: 'Gruppo' }, { key: 'stock_uom', label: 'Unità' }, { key: 'disabled', label: 'Stato' }] },
@@ -46,20 +47,6 @@ const view = (field: FieldSpec, value: unknown) => {
   return demoText(value)
 }
 
-// Only the archive editor reconciles an exact UAT alias with the saved Frappe
-// fields. Other surfaces retain their existing presentation contract.
-const archivePatientName = (row: Row) => {
-  const first = String(row.first_name ?? '').trim(), last = String(row.last_name ?? '').trim()
-  if (first && !syntheticCode(first)) return [first, last].filter(Boolean).join(' ')
-  if (syntheticCode(first)) return `Paziente di prova ${syntheticLetter(first) ?? ''}`.trim()
-  return demoPatient(row.name, row.patient_name, row.first_name, row.last_name)
-}
-const archivePractitionerName = (row: Practitioner) => {
-  const first = String(row.first_name ?? '').trim(), last = String(row.last_name ?? '').trim()
-  if (first && !syntheticCode(first)) return [first, last].filter(Boolean).join(' ')
-  if (syntheticCode(first)) return `Professionista di prova ${syntheticLetter(first) ?? ''}`.trim()
-  return practitionerName(row)
-}
 const archiveCatalogName = (kind: ArchiveKind, row: Row) => {
   const field = kind === 'Item' ? 'item_name' : kind === 'CC Package Template' ? 'title' : ''
   const value = String(row[field] ?? row.name ?? '')
@@ -70,8 +57,8 @@ const archiveCatalogName = (kind: ArchiveKind, row: Row) => {
 /** Live candidate: reads only approved projections; writes only manager-scoped existing records. */
 export function ScopedArchive({ boot, financeBoot, center }: { boot: Boot | null; financeBoot: FinanceBoot | null; center: string }) {
   const manager = !!boot?.roles.includes('CC Manager') || !!financeBoot?.is_manager
-  const visible = specs.filter(spec => spec.group === 'Catalogo' ? manager && !!boot : financeKinds.includes(spec.kind) ? !!financeBoot : spec.kind === 'Healthcare Practitioner' ? !!boot && (manager || boot.roles.includes('CC Professional')) : !!boot)
-  const [kind, setKind] = useState<ArchiveKind>(() => {
+  const visible = specs.filter(spec => spec.group === 'Catalogo' ? manager && !!boot : !!financeBoot)
+  const [kind, setKind] = useState<ScopedArchiveKind>(() => {
     const params = new URLSearchParams(location.search)
     const requested = params.get('archive_kind')
     return visible.find(item => item.kind === requested)?.kind ?? visible[0]?.kind ?? 'Sales Invoice'
@@ -177,7 +164,7 @@ export function ScopedArchive({ boot, financeBoot, center }: { boot: Boot | null
   const pendingQuery = loadedKey !== queryKey || search !== debouncedSearch
   const filtered = pendingQuery ? [] : rows
 
-  const change = (next: ArchiveKind) => {
+  const change = (next: ScopedArchiveKind) => {
     const url = new URL(location.href); url.searchParams.delete('archive'); url.searchParams.delete('archive_record'); url.searchParams.delete('archive_kind'); history.replaceState(null, '', url)
     setKind(next)
     setNotice('')
@@ -257,7 +244,17 @@ export function ScopedArchive({ boot, financeBoot, center }: { boot: Boot | null
     window.document.addEventListener('keydown', onKey)
     return () => window.document.removeEventListener('keydown', onKey)
   }, [selected, draft, confirm, preview])
-  const edit = () => { if (!selected) return; setCreating(false); const nameField = kind === 'Patient' || kind === 'Healthcare Practitioner' ? 'first_name' : kind === 'Item' ? 'item_name' : kind === 'CC Package Template' ? 'title' : ''; setDraft({ ...selected, ...(nameField && syntheticCode(selected[nameField]) ? { [nameField]: '' } : {}) }); setReason(''); key.current = requestKey(); setConfirm(false); setError('') }
+  const editableNameKey = kind === 'Item' ? 'item_name' : kind === 'CC Package Template' ? 'title' : ''
+  const edit = () => {
+    if (!selected) return
+    setCreating(false)
+    const hideSyntheticName = editableNameKey && syntheticCode(selected[editableNameKey])
+    setDraft({ ...selected, ...(hideSyntheticName ? { [editableNameKey]: '' } : {}) })
+    setReason('')
+    key.current = requestKey()
+    setConfirm(false)
+    setError('')
+  }
   const beginCreate = () => { setCreating(true); setSelected(null); setDraft({ enabled: 1, valid_from: romeToday() }); setReason(''); key.current = requestKey(); setError('') }
   const update = (field: string, value: string) => { setDraft(old => ({ ...old, [field]: value })); key.current = requestKey() }
   const validate = () => {
@@ -291,20 +288,20 @@ export function ScopedArchive({ boot, financeBoot, center }: { boot: Boot | null
     finally { if (gen === detailGen.current) setLoading(false) }
   }
   const formFields: FieldSpec[] = creating ? spec.fields.filter(field => field.edit || (kind === 'Item Price' && ['item_code', 'valid_from'].includes(field.key)) || (kind === 'Appointment Type' && ['appointment_type', 'cc_service_item'].includes(field.key)) || (kind === 'CC Center Service' && field.key === 'appointment_type') || (kind === 'CC Package Template' && field.key === 'service_item')).map(field => ({ ...field, required: true })) : spec.fields.filter(field => field.edit)
-  const columns: { key: string; label: string; render: (value: unknown, row: Row) => React.ReactNode }[] = kind === 'Healthcare Practitioner'
-    ? [{ key: 'practitioner_name', label: 'Professionista', render: (_value, row) => archivePractitionerName(row as Practitioner) },
-      { key: 'status', label: 'Stato', render: value => value === 'Active' ? 'Attivo' : 'Non attivo' }]
-    : [spec.fields[0], ...spec.fields.slice(1, 3)].map(field => ({ key: field.key, label: field.label, render: (value: unknown, row: Row) => kind === 'Patient' && field.key === 'patient_name' ? archivePatientName(row) : kind === 'Patient' && field.key === 'first_name' && syntheticCode(value) ? `Dato di prova ${syntheticLetter(value) ?? ''}` : kind === 'Patient' && ['first_name', 'last_name'].includes(field.key) ? String(value || '—') : (kind === 'Item' && field.key === 'item_name') || (kind === 'CC Package Template' && field.key === 'title') ? archiveCatalogName(kind, row) : view(field, value) }))
+  const columns: { key: string; label: string; render: (value: unknown, row: Row) => React.ReactNode }[] =
+    spec.fields.slice(0, 3).map(field => ({
+      key: field.key,
+      label: field.label,
+      render: (value, row) => field.key === editableNameKey ? archiveCatalogName(kind, row) : view(field, value)
+    }))
   columns.push({ key: 'name', label: 'Scheda', render: () => <ArrowRight size={16} aria-hidden="true" /> })
-  const selectedTitle = selected ? kind === 'Patient' ? archivePatientName(selected) : kind === 'Healthcare Practitioner' ? archivePractitionerName(selected as Practitioner) : kind === 'Item' || kind === 'CC Package Template' ? archiveCatalogName(kind, selected) : demoText(selected[spec.fields[0].key] || selected.name) : ''
-  const editableNameKey = kind === 'Patient' || kind === 'Healthcare Practitioner' ? 'first_name' : kind === 'Item' ? 'item_name' : kind === 'CC Package Template' ? 'title' : ''
+  const selectedTitle = selected && editableNameKey ? archiveCatalogName(kind, selected)
+    : selected ? demoText(selected[spec.fields[0].key] || selected.name) : ''
   const displayDiffersFromStored = !!selected && !!editableNameKey && !!draft && !creating && selectedTitle !== String(selected[editableNameKey] ?? '').trim()
   const canPrint = !!document?.can_print
   const documentMoney = (value: unknown, unit?: string) => value == null ? '—' : unit ? money(value, unit) : `${new Intl.NumberFormat('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(value))} (valuta non indicata)`
   const documentNumber = (value: unknown) => value == null ? '—' : new Intl.NumberFormat('it-IT', { maximumFractionDigits: 6 }).format(Number(value))
-  const detailFields = kind === 'Healthcare Practitioner' && selected && syntheticCode(selected.first_name)
-    ? [{ key: 'practitioner_name', label: 'Identità' }, { key: 'status', label: 'Stato' }] : spec.fields
-  const groups = ['Anagrafiche', 'Catalogo', 'Finanza'].filter(group => visible.some(s => s.group === group))
+  const groups = ['Catalogo', 'Finanza'].filter(group => visible.some(s => s.group === group))
   return <>
     {!selected && !draft && !confirm && <><Heading eyebrow="ARCHIVI OPERATIVI" title="Archivi" subtitle="Dati del centro, con autorizzazioni verificate dal server." />
     <div className="archive-layout"><nav className="archive-menu" aria-label="Tipi di archivio">{groups.map(group => <div key={group}><h2>{group}</h2>{visible.filter(s => s.group === group).map(s => <button key={s.kind} aria-label={s.label} className={spec.kind === s.kind ? 'active' : ''} aria-current={spec.kind === s.kind ? 'page' : undefined} onClick={() => change(s.kind)}>{s.label}</button>)}</div>)}</nav>
@@ -317,8 +314,8 @@ export function ScopedArchive({ boot, financeBoot, center }: { boot: Boot | null
       </section></div></>}
     {notice && <div className="alert success archive-notice" role="status">{notice}<button onClick={() => setNotice('')} aria-label="Chiudi avviso">×</button></div>}
     {(selected || draft || confirm) && <section className="professional-detail-page archive-detail-page">{selected && <><header className="patient-page-header"><button type="button" className="patient-back" onClick={closeDetail}>← Torna agli archivi</button><h1 ref={detailHeading} tabIndex={-1}>{selectedTitle}</h1></header>
-      <div className="detail-section"><h3>{kind === 'Patient' ? 'Anagrafica' : 'Dettaglio'}</h3>
-        <dl className="property-list">{detailFields.map(field => <div key={field.key}><dt>{field.label}</dt><dd>{document && ['grand_total', 'outstanding_amount', 'paid_amount', 'unallocated_amount'].includes(field.key) ? documentMoney(selected[field.key], field.key === 'outstanding_amount' || field.key === 'unallocated_amount' ? document.party_currency : field.key === 'paid_amount' ? document.paid_currency : document.currency) : kind === 'Patient' && field.key === 'patient_name' ? archivePatientName(selected) : kind === 'Patient' && field.key === 'first_name' && syntheticCode(selected.first_name) ? `Dato di prova ${syntheticLetter(selected.first_name) ?? ''}` : kind === 'Healthcare Practitioner' && field.key === 'practitioner_name' ? archivePractitionerName(selected as Practitioner) : kind === 'Healthcare Practitioner' && field.key === 'status' ? selected.status === 'Active' ? 'Attivo' : 'Non attivo' : ((kind === 'Item' && field.key === 'item_name') || (kind === 'CC Package Template' && field.key === 'title')) ? archiveCatalogName(kind, selected) : view(field, selected[field.key])}</dd></div>)}</dl>
+      <div className="detail-section"><h3>Dettaglio</h3>
+        <dl className="property-list">{spec.fields.map(field => <div key={field.key}><dt>{field.label}</dt><dd>{document && ['grand_total', 'outstanding_amount', 'paid_amount', 'unallocated_amount'].includes(field.key) ? documentMoney(selected[field.key], field.key === 'outstanding_amount' || field.key === 'unallocated_amount' ? document.party_currency : field.key === 'paid_amount' ? document.paid_currency : document.currency) : field.key === editableNameKey ? archiveCatalogName(kind, selected) : view(field, selected[field.key])}</dd></div>)}</dl>
         {document && <section className="detail-section"><h3>Documento completo</h3><dl className="property-list"><div><dt>Numero documento</dt><dd>{document.name}</dd></div><div><dt>Soggetto</dt><dd>{document.party || "—"}</dd></div><div><dt>Sede</dt><dd>{centerNameFor(center, boot?.centers?.length ? boot.centers : financeBoot?.centers ?? [])}</dd></div>{document.status && <div><dt>Stato contabile</dt><dd>{financeFieldValue('status', document.status)}</dd></div>}{document.address && <div><dt>Indirizzo</dt><dd>{document.address}</dd></div>}{document.tax_id && <div><dt>Identificativo fiscale</dt><dd>{document.tax_id}</dd></div>}{document.company_address && <div><dt>Indirizzo azienda</dt><dd>{document.company_address}</dd></div>}{document.company_tax_id && <div><dt>Identificativo fiscale azienda</dt><dd>{document.company_tax_id}</dd></div>}{document.due_date && <div><dt>Scadenza</dt><dd>{displayDate(document.due_date)}</dd></div>}{document.mode_of_payment && <div><dt>Metodo</dt><dd>{document.mode_of_payment}</dd></div>}{document.reference_no && <div><dt>Riferimento operazione</dt><dd>{document.reference_no}</dd></div>}{document.reference_date && <div><dt>Data riferimento</dt><dd>{displayDate(document.reference_date)}</dd></div>}{document.payment_type && <div><dt>Operazione</dt><dd>{financeFieldValue('payment_type', document.payment_type)}</dd></div>}{(['net_total', 'discount_amount', 'total_taxes_and_charges', 'grand_total', 'outstanding_amount', 'paid_amount', 'received_amount', 'unallocated_amount'] as const).map(key => document[key] != null && <div key={key}><dt>{({ net_total: 'Imponibile', discount_amount: 'Sconto', total_taxes_and_charges: 'Imposte e oneri', grand_total: 'Totale', outstanding_amount: 'Residuo', paid_amount: 'Importo pagato', received_amount: 'Importo ricevuto', unallocated_amount: 'Non attribuito' })[key]}</dt><dd>{documentMoney(document[key], key === 'paid_amount' ? document.paid_currency : key === 'received_amount' ? document.received_currency : key === 'unallocated_amount' || key === 'outstanding_amount' ? document.party_currency : document.currency)}</dd></div>)}</dl>{document.items && <><h3>Servizi e articoli</h3>{document.items.length ? document.items.map((item, i) => <div className="archive-display-context" key={i}><strong>{item.item_name || item.description}</strong><p>{item.description}</p><p>Quantità: {documentNumber(item.qty)} {item.uom} · Prezzo: {documentMoney(item.rate, document.currency)} · Importo: {documentMoney(item.amount, document.currency)}</p>{!!item.discount_percentage && <p>Sconto: {documentNumber(item.discount_percentage)}%</p>}{!!item.discount_amount && <p>Sconto per unità: {documentMoney(item.discount_amount, document.currency)}</p>}</div>) : <p>Nessuna riga presente.</p>}</>}{document.taxes?.map((tax, i) => <p key={i}>{tax.description || 'Imposta'}: {documentMoney(tax.tax_amount, document.currency)}</p>)}{document.references?.map((ref, i) => <p key={i}>Documento collegato: {ref.name} · {documentMoney(ref.allocated_amount, document.party_currency)}</p>)}{document.links?.map((link, i) => <p key={i}>Documento collegato: {link.name}</p>)}</section>}
         {kind === 'Payment Entry' && Array.isArray(selected.references) && <p>{selected.references.length} {selected.references.length === 1 ? 'documento collegato' : 'documenti collegati'}.</p>}
         {kind === 'Sales Invoice' && Number(selected.docstatus) === 2 && <p className="scope-note">Il residuo mostrato appartiene al documento annullato: non è un importo da incassare.</p>}

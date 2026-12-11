@@ -176,6 +176,30 @@ print(json.dumps({
     }
   }
 
+  async function openInvoice(page, id) {
+    const search = page.locator('.archive-panel input[type="search"]');
+    const [listed] = await Promise.all([
+      page.waitForResponse(r => r.url().includes('finance.reporting.records') &&
+        new URL(r.url()).searchParams.get('search') === id),
+      search.fill(id)
+    ]);
+    assert.ok(listed.ok(), 'Invoice search failed: HTTP ' + listed.status());
+    const results = (await listed.json()).message.rows;
+    const index = results.findIndex(row => row.name === id);
+    assert.ok(index >= 0, 'Expected fixture invoice missing from scoped search results');
+    await page.locator('.archive-panel .panel-loading').waitFor({state: 'hidden'});
+    const row = page.locator('.archive-panel tbody tr').nth(index);
+    const listParty = (await row.locator('td').nth(1).innerText()).trim();
+    const [opened] = await Promise.all([
+      page.waitForResponse(r => r.url().includes('finance.documents.detail')),
+      row.click()
+    ]);
+    assert.ok(opened.ok(), 'Invoice detail failed: HTTP ' + opened.status());
+    const document = (await opened.json()).message;
+    assert.strictEqual(document.name, id);
+    return {document, listParty};
+  }
+
   async function openArchives(page) {
     await page.goto(`http://centrochange.local:${PORT}/premium#Archivi`, { waitUntil: 'networkidle' });
     const centerPicker = page.locator('.center-selector select');
@@ -291,15 +315,7 @@ print(json.dumps({
       }
       await page.locator('.archive-menu button[aria-label="Fatture pazienti"]').click();
       for (const [id, cancelled] of [[env.confirmed_invoice, false], [env.cancelled_invoice, true]]) {
-        const search = page.getByRole('searchbox', { name: 'Cerca in fatture pazienti' });
-        await search.fill(id);
-        await page.locator('.archive-panel tbody tr').first().waitFor({ state: 'visible', timeout: 15000 });
-        const response = page.waitForResponse(r => r.url().includes('finance.documents.detail') && new URL(r.url()).searchParams.get('name') === id);
-        const invoice = page.locator('.archive-panel tbody tr').filter({ hasText: id }).first();
-        const listParty = (await invoice.locator('td').nth(1).innerText()).trim();
-        await invoice.click();
-        const document = (await (await response).json()).message;
-        assert.strictEqual(document.name, id);
+        const {document, listParty} = await openInvoice(page, id);
         assert.strictEqual(listParty, document.party || '—', 'Elenco e documento hanno soggetti diversi');
         const drawer = page.locator('.archive-detail-page');
         await drawer.getByRole('heading', { name: 'Documento completo' }).waitFor();
@@ -318,11 +334,7 @@ print(json.dumps({
         await drawer.getByRole('button', { name: 'Torna agli archivi' }).click();
       }
       await page.locator('.archive-menu button[aria-label="Fatture professionisti"]').click();
-      await page.locator('.archive-panel input[type="search"]').fill(env.confirmed_purchase);
-      await page.locator('.archive-panel tbody tr').first().waitFor({ state: 'visible', timeout: 15000 });
-      const purchaseResponse = page.waitForResponse(r => r.url().includes('finance.documents.detail') && new URL(r.url()).searchParams.get('name') === env.confirmed_purchase);
-      await page.locator('.archive-panel tbody tr').filter({hasText: env.confirmed_purchase}).first().click();
-      assert.strictEqual((await (await purchaseResponse).json()).message.name, env.confirmed_purchase);
+      await openInvoice(page, env.confirmed_purchase);
       const purchaseDrawer = page.locator('.archive-detail-page');
       await purchaseDrawer.getByRole('button', { name: 'Anteprima e stampa' }).click();
       await checkPrint(page, viewport, 'purchase');
