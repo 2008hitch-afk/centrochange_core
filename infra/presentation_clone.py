@@ -49,6 +49,21 @@ for doctype in ('Patient','Customer','Healthcare Practitioner','Patient Appointm
     counts[doctype] = len(rows)
     fingerprint.update(json.dumps(rows, default=str).encode())
 path = Path(frappe.get_site_path('private','files','cc207-commit-proof.txt'))
+from centrochange_core.operations.workspace import agenda
+for route in ('Marco', 'Francesca'):
+    practitioner = frappe.db.get_value('CC Public Booking Route', route, 'practitioner')
+    director = frappe.db.get_value('Healthcare Practitioner', practitioner, 'user_id')
+    assert director and director.endswith('@presentation.example.invalid')
+    bookings = frappe.get_all('Patient Appointment',
+        filters={'practitioner': practitioner, 'cc_public_payload_hash': ['is', 'set']},
+        fields=['name', 'cc_center', 'appointment_date'], order_by='name')
+    assert len(bookings) == 2, 'Expected both post-migration public booking modes for each director'
+    frappe.set_user(director)
+    assert 'CC Manager' in frappe.get_roles()
+    for booking in bookings:
+        daily = agenda(booking.cc_center, booking.appointment_date, booking.appointment_date, practitioner)
+        assert booking.name in {row.name for row in daily['appointments']}, 'Director agenda lost booking'
+    frappe.set_user('Administrator')
 print(json.dumps([counts, fingerprint.hexdigest(), hashlib.sha256(path.read_bytes()).hexdigest()]))
 """
     return json.loads(clone.run_cmd(["docker", "exec", "-i", "-w", "/home/frappe/frappe-bench/sites",
