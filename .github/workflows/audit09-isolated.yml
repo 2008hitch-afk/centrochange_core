@@ -3,6 +3,14 @@ name: AUDIT-09 isolated Frappe and browser
 on:
   pull_request:
     branches: [main]
+    paths:
+      - "app/centrochange_core/**"
+      - "frontend/premium/**"
+      - "infra/Dockerfile.single-stack-full"
+      - "infra/full-single-stack-manifest.json"
+      - "infra/test_audit09_isolated_clone.py"
+      - "infra/run_audit09_clone_browser_uat.cjs"
+      - ".github/workflows/audit09-isolated.yml"
 
 permissions:
   contents: read
@@ -13,7 +21,7 @@ concurrency:
 
 jobs:
   isolated-frappe-browser:
-    if: github.event.pull_request.number == 184 && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:

@@ -13,7 +13,7 @@ Questa è la lista prioritaria di risultati mancanti o non attestati. Lo stato v
 | P1 | Conferme email affidabili | Riconciliare i Pending storici con Email Queue, gestire esito vuoto e fallimenti successivi, verificare replay idempotente su clone prima di abilitare qualsiasi provider reale | #202, #207 |
 | P1 | Contratto commercialisti | Software destinatario, campi, formato, periodicità, anagrafiche/mapping, movimenti, rettifiche, validazione, gestione errori e responsabilità condivise; nessun connettore prima del contratto | CSV 041–050 |
 | P1 | Finance/Admin verificato | Fatture, incassi e rettifiche, import banca e riconciliazione, passivi XML, compensi e soglie, coda amministrativa, report/export segregati; SdI/TS simulati e gate reali distinti. Collaudo e accettazione Owner per scope, senza introdurre fiscalità reale non autorizzata | CSV 041–050 |
-| P2 | Release readiness e consegna | Regressioni integrate, sicurezza/privacy, backup/DR e rollback, prestazioni, configurazione produzione, dati/account reali autorizzati, walkthrough cliente, handover e supporto | [#156](https://github.com/2008hitch-afk/centrochange_core/issues/156) |
+| P2 | Release readiness e consegna | Regressioni integrate, sicurezza/privacy, backup/DR e rollback, prestazioni, configurazione produzione, dati/account reali autorizzati, walkthrough cliente, handover e supporto | [Preparazione #24](https://github.com/2008hitch-afk/centrochange_core/issues/24), [go-live #25](https://github.com/2008hitch-afk/centrochange_core/issues/25), [continuità #26](https://github.com/2008hitch-afk/centrochange_core/issues/26) |
 
 ## Scope da non trasformare in backlog bloccante
 

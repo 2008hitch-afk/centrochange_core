@@ -2,6 +2,14 @@ name: AUDIT-10 isolated Frappe and browser
 on:
   pull_request:
     branches: [main]
+    paths:
+      - "app/centrochange_core/**"
+      - "frontend/premium/**"
+      - "infra/Dockerfile.single-stack-full"
+      - "infra/full-single-stack-manifest.json"
+      - "infra/test_audit09_isolated_clone.py"
+      - "infra/*audit10*"
+      - ".github/workflows/audit10-isolated.yml"
 permissions:
   contents: read
 concurrency:
@@ -9,7 +17,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   isolated-audit10:
-    if: github.head_ref == 'issue-190/access-audit' && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
