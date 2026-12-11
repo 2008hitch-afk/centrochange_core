@@ -1,7 +1,15 @@
 name: Issue 156 isolated Frappe and MariaDB
 on:
   pull_request:
-    branches: [audit-11/public-first-meeting-two-mode]
+    branches: [main, audit-11/public-first-meeting-two-mode]
+    paths:
+      - 'app/centrochange_core/centrochange_core/finance/operational_receipts.py'
+      - 'app/centrochange_core/centrochange_core/finance/operational_receipts_acceptance.py'
+      - 'tests/test_receipt_history_permissions.py'
+      - 'infra/issue156_clone.py'
+      - 'infra/issue156_http.py'
+      - 'infra/full-single-stack-manifest.json'
+      - '.github/workflows/issue156-isolated.yml'
 permissions:
   contents: read
 jobs:

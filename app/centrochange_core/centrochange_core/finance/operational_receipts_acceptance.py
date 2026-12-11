@@ -65,8 +65,8 @@ def run():
         assert allocation['session']['appointment_date'] and allocation['session']['cc_service_label']
         for role in ('f', 't'):
             frappe.set_user(data['fixture']['users'][role]['name'])
-            limited = next(row for row in receipts.history(patient, center) if row['name'] == result['name'])
-            assert all('session' not in item and 'service_label' not in item for item in limited['allocations'])
+            limited = receipts.history(patient, center)
+            assert all(row['name'] != result['name'] for row in limited), 'Receipt exposed without session access'
         frappe.set_user(manager)
         try:
             receipts.record(**{**payload,'request_key':'cc156-draft','allocations':[{'appointment':draft_appointment,'amount':1}]})
