@@ -117,17 +117,16 @@ jobs:
           set -euo pipefail
           package=centrochange-core-uat
           api="users/$GITHUB_REPOSITORY_OWNER/packages/container/$package"
-          if visibility=$(gh api "$api" --jq .visibility 2>"$RUNNER_TEMP/package-query.err"); then
-            if [[ "$visibility" != private ]]; then
-              echo "Release package must be private. Aborting before image upload." >&2
-              exit 1
-            fi
-          elif ! grep -Fq '(HTTP 404)' "$RUNNER_TEMP/package-query.err"; then
+          # First-push visibility is not an assurance for a linked public repository.
+          if ! visibility=$(gh api "$api" --jq .visibility 2>"$RUNNER_TEMP/package-query.err"); then
             grep -oE 'HTTP [0-9]{3}' "$RUNNER_TEMP/package-query.err" >&2 || true
-            echo "Could not verify authenticated package metadata." >&2
+            echo "An existing private UAT package with explicit repository access is required. No image uploaded." >&2
             exit 1
           fi
-          # Missing packages start private. Check anonymous access on GHCR itself.
+          if [[ "$visibility" != private ]]; then
+            echo "Release package must be private. Aborting before image upload." >&2
+            exit 1
+          fi
           anonymous_status=$(curl --silent --show-error --get --output /dev/null --write-out '%{http_code}' \
             --data-urlencode 'service=ghcr.io' --data-urlencode "scope=repository:$GITHUB_REPOSITORY_OWNER/$package:pull" \
             https://ghcr.io/token)
