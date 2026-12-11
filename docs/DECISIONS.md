@@ -5,6 +5,7 @@ Questo documento contiene il contratto attuale, non un registro cronologico. Le 
 ## Piattaforma e interfaccia
 
 - Frappe/ERPNext/Marley Healthcare e app custom `centrochange_core`. Builder per le superfici website pertinenti; unica UI gestionale cliente Premium React, brand originale Centro Change, UX ispirata a Fresha. Login Frappe nativo; Desk solo per account tecnici dedicati, non fallback cliente.
+- Login, logout, errori, stati vuoti e stampe cliente usano l’identità Centro Change. Sulle superfici cliente restano disponibili solo i percorsi gestionali previsti per il ruolo. La verifica sulla release comprende anche apertura diretta delle pagine e uscita dalla sessione. [Requisiti di identità](https://github.com/2008hitch-afk/centrochange_core/issues/76) · [Decisioni sul frontend](https://github.com/2008hitch-afk/centrochange_core/issues/148).
 - Backend e dati nativi autorevoli. Native-first per semantica, sicurezza e upgrade; estensioni ufficiali e custom solo dove necessario; nessuna patch upstream, nessun secondo master o database parallelo.
 - Stack DEV dedicato, immagini e app pinned, rete/volumi privati, bootstrap/migrate/build riproducibili, secret fuori Git. Preview e clone isolati secondo mandato; nessun laboratorio permanente aggiuntivo. Backup cifrato, restore verificato e rollback per ogni rilascio pertinente. Nessun dato reale nei test.
 

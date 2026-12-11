@@ -14,7 +14,7 @@ Gestionale verticale Centro Change (HC-0005), basato su Frappe Framework, ERPNex
 | Cosa manca e priorità | [ROADMAP.md](docs/ROADMAP.md) |
 | Metodo e sicurezza | [SOP v1.1](SOP-v1.1.md), [SECURITY.md](SECURITY.md), [adozione Factory](docs/factory/ADOPTION-2026-11-03.md) |
 | Esecuzione, backup e verifiche DEV | [infra/README.md](infra/README.md), [runtime baseline](docs/RUNTIME-BASELINE.md), [backup runbook](docs/DEV-BACKUP-RUNBOOK.md) |
-| Interfaccia e direzione visuale | [Design system](docs/ui/CENTROCHANGE-UI-DESIGN-SYSTEM-v1.md), [architettura](ARCHITECTURE.md) |
+| Interfaccia e direzione visuale | [Token React](docs/ui/premium-react/DESIGN-TOKENS.md), [catalogo componenti](docs/ui/premium-react/COMPONENT-CATALOG.md), [architettura](ARCHITECTURE.md) |
 
 Verificare le decisioni vigenti e lo stato live di Issue, PR, HEAD e CI. Main, candidato, DEV/STAGING installato, accettazione Owner e produzione sono stati distinti. Non inferire lo stato del server dal repository.
 

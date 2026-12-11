@@ -18,6 +18,8 @@ La colonna `Scope` riporta il perimetro autorizzato. `Stato` conserva l’esito 
 
 [Prova della candidata per archivi, anagrafiche e documenti](https://github.com/2008hitch-afk/centrochange_core/actions/runs/48854787458). Le prove comprendono la stampa A4 delle fatture desktop/mobile e la proiezione Payment Entry lato server. La matrice va aggiornata sullo specifico ID quando cambiano requisito, codice o prove.
 
+Per ricostruire gli esiti GOAL-02 citati nelle colonne storiche si possono consultare il [pacchetto prove RC1](https://github.com/2008hitch-afk/centrochange_core/blob/a5cd7982506f5ed557a88603b26763ec0af5b16c/docs/uat/UAT-EVIDENCE-PACKAGE.md), le [regressioni di ottobre](https://github.com/2008hitch-afk/centrochange_core/blob/a5cd7982506f5ed557a88603b26763ec0af5b16c/docs/evidence/GOAL-02-BACKLOG-2026-10-07.md) e la [chiusura Owner del perimetro UX #75](https://github.com/2008hitch-afk/centrochange_core/issues/75#issuecomment-6604801073). Le righe di copertura conservano ambiente e revisione della prova.
+
 ## Aree da verificare
 
 | Area | Oggetto |

@@ -15,6 +15,8 @@ Questa è la lista prioritaria di risultati mancanti o non attestati. Lo stato v
 | P1 | Finance/Admin verificato | Fatture, incassi e rettifiche, import banca e riconciliazione, passivi XML, compensi e soglie, coda amministrativa, report/export segregati; SdI/TS simulati e gate reali distinti. Collaudo e accettazione Owner per scope, senza introdurre fiscalità reale non autorizzata | CSV 041–050 |
 | P2 | Release readiness e consegna | Regressioni integrate, sicurezza/privacy, backup/DR e rollback, prestazioni, configurazione produzione, dati/account reali autorizzati, walkthrough cliente, handover e supporto | [Preparazione #24](https://github.com/2008hitch-afk/centrochange_core/issues/24), [go-live #25](https://github.com/2008hitch-afk/centrochange_core/issues/25), [continuità #26](https://github.com/2008hitch-afk/centrochange_core/issues/26) |
 
+Per il collaudo Premium del [tracker funzionale](https://github.com/2008hitch-afk/centrochange_core/issues/156), verificare il brand su login, logout, errori, stati vuoti, stampe e download. Provare gli ingressi diretti e la destinazione dei link per ogni ruolo. Registrare revisione, ruolo, viewport e risultato. I requisiti sulla navigazione e sulla sessione sono CC-EXT-001 e CC-EXT-002.
+
 ## Scope da non trasformare in backlog bloccante
 
 Analytics cliniche Patient Progress, sito branded completo distinto dal primo colloquio, POS/feed banca automatico, dunning avanzato, OCR/spese avanzate e cash-flow/budget avanzato non sono richieste di consegna immediata secondo il CSV. Le righe di scope sostituito/escluso/rinviato/non autorizzato non sono bug da correggere per automatismo. Eventuali nuovi requisiti richiedono decisione esplicita.

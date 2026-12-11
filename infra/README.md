@@ -13,7 +13,7 @@ Per un rilascio autorizzato dell'alias `/primo-incontro`, verificare anche la ca
 
 La recipe della candidata usa `Dockerfile.single-stack-full`, `compose.single-stack-full.yaml` e `verify_full_single_stack.py`. I gate correnti sono in [STATUS](../docs/STATUS.md) e nella [Issue di consolidamento](https://github.com/2008hitch-afk/centrochange_core/issues/207).
 
-Questo Compose project è il bootstrap DEV di WP-00 / issue #21. È isolato dagli altri progetti. Vedi `docs/RUNTIME-BASELINE.md` per naming e pin storici e `docs/evidence/WP-00-2026-10-04.md` per lo stato della nuova validazione.
+Questo Compose project è il bootstrap DEV di WP-00 / issue #21. È isolato dagli altri progetti. La [baseline UAT](../docs/RUNTIME-BASELINE.md) identifica i servizi che rispondono al cliente. La [prova WP-00](../docs/evidence/WP-00-2026-10-04.md) documenta il bootstrap isolato.
 
 Il build recupera Builder e Marley/Healthcare ai tag dichiarati nel Dockerfile e verifica i commit esatti. Gli asset includono Frappe, ERPNext, Builder, Healthcare e Centro Change. `socketio_port=9000` viene impostato prima del build Marley; gli asset compilati sono copiati nella directory `assets` che l'entrypoint ufficiale espone nel volume sites.
 

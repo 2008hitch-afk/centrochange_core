@@ -7,11 +7,9 @@ Ricognizione GitHub: 11/12/2026. **UAT verificato in sola lettura il 11/12/2026:
 | Oggetto | Stato |
 |---|---|
 | main prodotto | `a5cd7982506f5ed557a88603b26763ec0af5b16c` |
-| [#202](https://github.com/2008hitch-afk/centrochange_core/pull/202) | Draft non merged, `56b437c`, base comune con main `26d7dcc`; 31 commit avanti e 12 indietro rispetto a main |
-| [#203](https://github.com/2008hitch-afk/centrochange_core/pull/203) | Draft non merged, `51ed781`, 74 commit sopra #202 |
-| [#205](https://github.com/2008hitch-afk/centrochange_core/pull/205) | Draft non merged, `b7093a6`, 82 commit sopra #203; candidata integrata da verificare, 187 commit avanti e 12 indietro rispetto a main |
-| [#204](https://github.com/2008hitch-afk/centrochange_core/pull/204) | Draft divergente `62985d2`, mergeable=false; contiene website_redirects /primo-incontro → /primo_incontro, assente in hooks.py di #205. Verificare anche configurazione proxy e routing effettivo; non integrare a forza |
-| STAGING/UAT | Ultima SHA applicativa attestata: `b75455756cd3d182e0031aef27166e9a967a941a` (09/11); #205 HEAD aggiunge solo un commit a infra/audit_presentation_backend_readonly.py rispetto a questa SHA. Immagine e file manifest verificati il 11/12; il DB e la configurazione non sono coperti dalla verifica dei file |
+| [#202](https://github.com/2008hitch-afk/centrochange_core/pull/202) → [#203](https://github.com/2008hitch-afk/centrochange_core/pull/203) → [#205](https://github.com/2008hitch-afk/centrochange_core/pull/205) | Le revisioni `56b437c`, `51ed781` e `b7093a6` sono antenate della candidata #209. |
+| [#204](https://github.com/2008hitch-afk/centrochange_core/pull/204) | La candidata integra il redirect pubblico `/primo-incontro` dal ramo divergente `62985d2`. Il percorso è coperto dal [collaudo booking su clone](https://github.com/2008hitch-afk/centrochange_core/actions/runs/48860122866). |
+| UAT | [Identità installata, versioni e digest](RUNTIME-BASELINE.md). |
 | Produzione | Non attestabile da questa ricognizione |
 | [#207](https://github.com/2008hitch-afk/centrochange_core/issues/207) / [#208](https://github.com/2008hitch-afk/centrochange_core/pull/208) | La candidata [#209](https://github.com/2008hitch-afk/centrochange_core/pull/209) integra la documentazione #208 e le decisioni main con #205; review e CI restano necessarie. Nessun merge su main implicito. |
 

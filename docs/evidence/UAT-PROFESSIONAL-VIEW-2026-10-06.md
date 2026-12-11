@@ -53,4 +53,4 @@ Commands: `infra/uat_candidate.py`, `infra/image_acceptance.py`, `infra/upstream
 
 Manual Owner UAT required. Existing boundaries: no professional financial self-view; Finance has no clinical/operational detail access. Maximum 366-day interval / 500 composing records; EUR economics only. No rankings, forecasting, advanced BI, Patient reporting implementation or artificial supplier allocation. Native date picker presentation follows browser locale; selected period is explicitly Italian. No real providers, SdI/TS traffic, production or real data.
 
-Machine checks and screenshots: [evidence directory](professional-view-2026-10-06/). Client scenario: [guide](../uat/CLIENT-VALIDATION-GUIDE.md#uat-prof-report-01--professional-view).
+Machine checks and screenshots: [evidence directory](professional-view-2026-10-06/). Client scenario: [guide](https://github.com/2008hitch-afk/centrochange_core/blob/a5cd7982506f5ed557a88603b26763ec0af5b16c/docs/uat/CLIENT-VALIDATION-GUIDE.md#uat-prof-report-01--professional-view).
