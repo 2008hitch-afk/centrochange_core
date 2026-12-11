@@ -173,6 +173,7 @@ def checkpoint(destination, key_directory, expected_container, expected_image, *
             stream.write(secrets.token_urlsafe(64))
         home.mkdir(mode=0o700)
         run(["gpg", "--homedir", str(home), "--batch", "--yes", "--pinentry-mode", "loopback", "--passphrase-file", str(key), "--symmetric", "--cipher-algo", "AES256", "--output", str(encrypted), str(archive)])
+        os.chmod(encrypted, 0o600)
         verified = subprocess.Popen(["gpg", "--homedir", str(home), "--batch", "--pinentry-mode", "loopback", "--passphrase-file", str(key), "--decrypt", str(encrypted)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         digest = hashlib.sha256()
         assert verified.stdout is not None

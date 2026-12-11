@@ -94,6 +94,7 @@ rm -f /tmp/.client.cnf
 
 
 def verify_isolated_restore(encrypted_path, key_path, inventory_path, runner_image=DEFAULT_RUNNER_IMAGE):
+    raise RuntimeError('unsafe legacy restore disabled; a verified isolated restore procedure is required')
     encrypted_path = Path(encrypted_path).resolve()
     key_path = Path(key_path).resolve()
     inventory_path = Path(inventory_path).resolve()
