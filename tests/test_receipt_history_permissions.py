@@ -60,5 +60,33 @@ class ReceiptHistoryPermissions(unittest.TestCase):
         with patch.dict(sys.modules, {'centrochange_core.finance.guards': guards}):
             self.assertEqual(self.module.center_records('C'), [])
 
+    def test_record_denies_session_without_read_permission(self):
+        frappe = self.module.frappe
+        frappe.session = types.SimpleNamespace(user='finance-user')
+        frappe.utils = types.SimpleNamespace(getdate=lambda value=None: value or '2026-01-02')
+        frappe.db.get_value = lambda doctype, *a, **k: 1 if doctype == 'Mode of Payment' else None
+        frappe.db.sql = lambda *a, **k: self.fail('queried invoice for inaccessible session')
+        frappe.get_doc = lambda *a, **k: Row(name='denied', patient='P', cc_center='C',
+            cc_economic_state='Due', cc_closure_state='Closed', cc_paid=0, cc_currency_snapshot='EUR')
+        self.module.serialize = json.dumps
+        self.module.allocated = lambda *a: {}
+        with self.assertRaises(PermissionError):
+            self.module.record('P', 'C', '2026-01-01', 'Cash', 'Reason', 'record-key',
+                               [{'appointment': 'denied', 'amount': 1}])
+
+    def test_reverse_denies_session_without_read_permission(self):
+        frappe = self.module.frappe
+        frappe.session = types.SimpleNamespace(user='finance-user')
+        frappe.db.get_value = lambda *a, **k: None
+        frappe.db.sql = lambda *a, **k: self.fail('queried invoice for inaccessible session')
+        original = Row(patient='P', center='C', allocations=json.dumps([{'appointment': 'denied', 'cents': 100}]))
+        appointment = Row(name='denied', patient='P', cc_center='C')
+        frappe.get_doc = lambda doctype, *a, **k: original if doctype == 'CC Operational Receipt' else appointment
+        self.module.serialize = json.dumps
+        self.module._rows = lambda *a: []
+        self.module.allocated = lambda *a: {'denied': 100}
+        with self.assertRaises(PermissionError):
+            self.module.reverse('P', 'C', 'R', 'Reason', 'reverse-key')
+
 if __name__ == '__main__':
     unittest.main()

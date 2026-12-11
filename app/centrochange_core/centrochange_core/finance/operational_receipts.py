@@ -81,6 +81,9 @@ def reverse(patient, center, receipt, reason, request_key):
     entries = json.loads(original.allocations)
     if not entries or any(not isinstance(x.get('cents'), int) or x['cents'] <= 0 or x.get('reversal_of') for x in entries):
         frappe.throw('Seleziona un incasso originale da rettificare.')
+    for item in entries:
+        if not frappe.has_permission('Patient Appointment', 'read', item['appointment']):
+            frappe.throw('Una seduta non è disponibile per questo incasso.', frappe.PermissionError)
     key = sha256((frappe.session.user + '\0' + request_key).encode()).hexdigest()
     fingerprint = sha256(serialize(['reverse', patient, center, receipt, reason]).encode()).hexdigest()
     existing = frappe.db.get_value('CC Operational Receipt', key, 'request_hash', for_update=True)
@@ -160,6 +163,9 @@ def _record(patient, center, receipt_date, mode_of_payment, reason, request_key,
     entries.sort(key=lambda item: item['appointment'])
     if len({item['appointment'] for item in entries}) != len(entries):
         frappe.throw('Ogni seduta può essere selezionata una sola volta.')
+    for item in entries:
+        if not frappe.has_permission('Patient Appointment', 'read', item['appointment']):
+            frappe.throw('Una seduta non è disponibile per questo incasso.', frappe.PermissionError)
     key = sha256((frappe.session.user + '\0' + request_key).encode()).hexdigest()
     fingerprint = sha256(serialize([patient, center, str(date), mode_of_payment, reason, entries]).encode()).hexdigest()
     existing = frappe.db.get_value('CC Operational Receipt', key, 'request_hash', for_update=True)

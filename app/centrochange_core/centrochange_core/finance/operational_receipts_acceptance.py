@@ -67,6 +67,19 @@ def run():
             frappe.set_user(data['fixture']['users'][role]['name'])
             limited = receipts.history(patient, center)
             assert all(row['name'] != result['name'] for row in limited), 'Receipt exposed without session access'
+        frappe.set_user(data['fixture']['users']['f']['name'])
+        from centrochange_core.finance.guards import patient_context
+        patient_context(patient, center, True)
+        assert not frappe.has_permission('Patient Appointment', 'read', appointment)
+        for action in (
+            lambda: receipts.record(**{**payload, 'request_key': 'cc156-denied-session'}),
+            lambda: receipts.reverse(patient, center, result['name'], 'Unauthorized session', 'cc156-denied-session-reverse'),
+        ):
+            try:
+                action()
+                raise AssertionError('Receipt mutation allowed without session read permission')
+            except frappe.PermissionError:
+                pass
         frappe.set_user(manager)
         try:
             receipts.record(**{**payload,'request_key':'cc156-draft','allocations':[{'appointment':draft_appointment,'amount':1}]})
