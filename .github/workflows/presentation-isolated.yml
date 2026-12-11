@@ -55,7 +55,7 @@ jobs:
           npm run typecheck
           npm run build
       - name: Install Chromium for browser tests
-        run: npx playwright install --with-deps chromium
+        run: bash "$GITHUB_WORKSPACE/.github/scripts/install-chromium.sh"
       - name: Run responsive synthetic browser regressions
         env:
           CI: '1'

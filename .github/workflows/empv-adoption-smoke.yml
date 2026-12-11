@@ -4,6 +4,7 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - ".github/scripts/install-chromium.sh"
       - 'factory/**'
       - 'scripts/dev_feedback.py'
       - 'frontend/premium/playwright.feedback.config.ts'
@@ -35,7 +36,7 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Install Chromium for synthetic browser smoke
         working-directory: frontend/premium
-        run: npx playwright install --with-deps chromium
+        run: bash "$GITHUB_WORKSPACE/.github/scripts/install-chromium.sh"
       - name: Verify EMPV adapter is configured
         run: python3 scripts/dev_feedback.py --config factory/dev-feedback.example.json doctor
       - name: Verify simultaneous preview 5182 and synthetic browser server 5183

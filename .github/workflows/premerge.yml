@@ -64,7 +64,7 @@ jobs:
       - name: Build React assets
         run: npm run build
       - name: Install pinned Playwright Chromium on ephemeral runner
-        run: npx playwright install --with-deps chromium
+        run: bash "$GITHUB_WORKSPACE/.github/scripts/install-chromium.sh"
       - name: Browser regressions with synthetic API fixtures only
         env:
           CI: '1'
