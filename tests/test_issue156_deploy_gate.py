@@ -1,3 +1,5 @@
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 import importlib.util
 import json
 import unittest
@@ -36,3 +38,24 @@ class DeployGateTests(unittest.TestCase):
     def test_image_identity_is_mandatory(self):
         with self.assertRaises(ValueError):
             module.verify_candidate_image('image')
+
+    def test_retired_cli_refuses_to_change_services(self):
+        with patch('sys.argv', ['deploy_candidate_dev.py']), patch.object(module, 'run_cmd') as run:
+            with redirect_stderr(StringIO()), self.assertRaises(SystemExit) as result:
+                module.main()
+            self.assertEqual(result.exception.code, 1)
+            run.assert_not_called()
+
+    def test_verify_only_cli_returns_only_the_image_identity(self):
+        sha = 'a' * 40
+        digest = 'sha256:' + '1' * 64
+        labels = {'centrochange.source': sha, 'centrochange.mode': 'single-stack-full', 'unrelated': 'test'}
+        data = [{'Id': digest, 'Config': {'Labels': labels}}]
+        args = ['deploy_candidate_dev.py', '--verify-only', '--image', 'image', '--expected-source-sha', sha,
+                '--expected-digest', digest]
+        output = StringIO()
+        with patch('sys.argv', args), patch.object(module, 'run_cmd', return_value=json.dumps(data)) as run:
+            with redirect_stdout(output):
+                module.main()
+        run.assert_called_once_with(['docker', 'image', 'inspect', '--', 'image'])
+        self.assertEqual(json.loads(output.getvalue()), {'image_ref': 'image', 'image_id': digest, 'source_sha': sha})

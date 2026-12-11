@@ -1,5 +1,14 @@
 # Centro Change DEV runtime
 
+## Manutenzione UAT
+
+L’UAT serve il cliente sulla porta locale 8082. I sei container applicativi `cc156-clean-uat-*` condividono Site, database e Redis. Il vecchio executor Compose di DEV non descrive questi container. Il job CI di presentazione conserva l’identità delle due immagini del collaudo nel piccolo artefatto `tested-images-<SHA>`. Per controllare una copia locale, usare `python3 infra/deploy_candidate_dev.py --verify-only --image <riferimento> --expected-digest <digest-completo> --expected-source-sha <sha-completa>`. Per il checkpoint e la prova di restore seguire il [runbook](../docs/DEV-BACKUP-RUNBOOK.md).
+
+Il monitor orario [centrochange-capacity](cron/centrochange-capacity) legge lo spazio su root come utente `nobody`. Sul server con cron, installare con `sudo install -o root -g root -m 0644 infra/cron/centrochange-capacity /etc/cron.d/centrochange-capacity`. Leggere gli eventi con `journalctl -t centrochange-capacity`. Soglie operative 80% (warning) e 90% (critical). Per ritirare il monitor rimuovere soltanto quel file cron.
+
+Alla segnalazione rilevare `df -h /`, `docker system df` e riferimenti di container spenti e attivi prima di pianificare build locali o backup. Con monitor attivo, log dei container già limitati a 10 MiB × 3 e rotazione host, restano da classificare i volumi persistenti. La cron di host esistente per le immagini seleziona quelle inutilizzate da Docker e create più di 24 ore prima. Prima di ritirare l’ultimo riferimento all’immagine di rollback, conservarla in un deposito verificato o mantenere il container precedente. La gestione dei job condivisi richiede di conoscere gli altri progetti serviti dall’host.
+
+
 Per un rilascio autorizzato dell'alias `/primo-incontro`, verificare anche la cache website Frappe: un precedente 404 può mantenere una risposta negativa. Nel clone sintetico eseguire la regressione `infra/audit11_clone.py`, che verifica invalidazione e redirect. Prima del rollout UAT documentare nel piano la pulizia mirata della route tramite `frappe.website.utils.clear_cache('primo-incontro')`, la sua verifica e il rollback; non eseguirla come operazione autonoma fuori dal gate di rilascio.
 
 > **#148 single-stack:** la recipe è `Dockerfile.single-stack-full` con `compose.single-stack-full.yaml` e `verify_full_single_stack.py`. I tentativi, il rollback e la successiva installazione DEV delimitata sono registrati nei report DECISION-064–066 e nel report UAT del 22/10/2026; verificare immagine/HEAD effettive prima di qualsiasi nuova operazione. Il [piano storico di esecuzione](../docs/ui/premium-react/SINGLE-STACK-COMPLETE-REBUILD-EXECUTION-PLAN.md) non autorizza un nuovo deploy o migrate. Il vecchio `Dockerfile`/`compose.yaml` sotto è il bootstrap GOAL-01 storico e non va usato per installare il candidato React. Il precedente overlay premium è stato revocato.

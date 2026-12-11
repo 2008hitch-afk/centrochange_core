@@ -6,7 +6,7 @@ Frappe/ERPNext/Marley are the authoritative backend; Premium React is the single
 
 Frappe owns authentication, User/Role primitives, permission hooks, private File storage, Communication/Notification Log, scheduler/queues and native backup. ERPNext owns Company, Customer, Supplier, Account, Cost Center, Item/Item Price/Price List, Mode of Payment, Sales Invoice, Purchase Invoice, Payment Entry, Bank/Bank Account/Bank Transaction, GL and Payment Ledger. Marley Healthcare owns the central Patient, Healthcare Practitioner identity, canonical Patient Appointment, Practitioner Schedule and Practitioner Availability. Branch is the shared center registry; explicit native Cost Center/Company mappings carry accounting context.
 
-No upstream core is patched. Supported doctype mixins, events, permission queries and whitelisted-method overrides implement the required guards in `centrochange_core`. Exact pinned versions and commits are in `infra/Dockerfile` and `infra/compose.yaml`.
+No upstream core is patched. Supported doctype mixins, events, permission queries and whitelisted-method overrides implement the required guards in `centrochange_core`. The candidate image pins its upstream base and application commits in [Dockerfile.single-stack-full](infra/Dockerfile.single-stack-full). The [source manifest](infra/full-single-stack-manifest.json) records the application hashes. The [UAT maintenance runbook](infra/README.md) identifies the installed topology and image checks.
 
 ## Operational extensions
 
