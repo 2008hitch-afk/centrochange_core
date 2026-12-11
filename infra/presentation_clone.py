@@ -1,4 +1,6 @@
 """GitHub Actions only: fresh isolated Frappe/MariaDB presentation-load acceptance."""
+import json
+from pathlib import Path
 import os
 import subprocess
 import sys
@@ -20,24 +22,77 @@ def bench(*args):
     return clone.run_cmd(["docker", "exec", clone.BACKEND_CONTAINER,
         "bench", "--site", clone.CLONE_SITE, *args])
 
+
+def image_id(tag):
+    return clone.run_cmd(["docker", "image", "inspect", "--format", "{{.Id}}", tag]).strip()
+
+
+def switch_backend(image):
+    # This hosted CI fixture is disposable. Keep its named sites volume and DB.
+    clone.run_cmd(["docker", "rm", "-fv", clone.FRONTEND_CONTAINER, clone.BACKEND_CONTAINER])
+    clone.run_cmd(["docker", "run", "-d", "--name", clone.BACKEND_CONTAINER, "--network", clone.NET_NAME,
+                   "-v", f"{clone.SITES_VOLUME}:/home/frappe/frappe-bench/sites",
+                   image, "sleep", "7200"])
+    bench("clear-cache")
+
+
+def business_state():
+    probe = """import hashlib,json,frappe
+from pathlib import Path
+frappe.init('centrochange.local', sites_path='/home/frappe/frappe-bench/sites')
+frappe.connect(set_admin_as_user=False)
+assert frappe.conf.get('cc_synthetic_dev') == 1
+fingerprint = hashlib.sha256()
+counts = {}
+for doctype in ('Patient','Customer','Healthcare Practitioner','Patient Appointment','CC Operational Receipt','CC Economic Source Link'):
+    rows = frappe.db.sql(f'SELECT * FROM `tab{doctype}` ORDER BY name')
+    counts[doctype] = len(rows)
+    fingerprint.update(json.dumps(rows, default=str).encode())
+path = Path(frappe.get_site_path('private','files','cc207-commit-proof.txt'))
+print(json.dumps([counts, fingerprint.hexdigest(), hashlib.sha256(path.read_bytes()).hexdigest()]))
+"""
+    return json.loads(clone.run_cmd(["docker", "exec", "-i", clone.BACKEND_CONTAINER,
+                                     "/home/frappe/frappe-bench/env/bin/python", "-"], input_str=probe))
+
+
+
 try:
-    clone.setup_clone(skip_uat_seed=True)
+    previous = image_id(os.environ["CC_PREVIOUS_IMAGE"])
+    candidate = image_id(os.environ["CC_CLONE_IMAGE"])
+    if previous == candidate:
+        raise RuntimeError("The rehearsal needs two distinct application images")
+    clone.CLONE_IMAGE = previous
+    clone.setup_clone(skip_uat_seed=True, packaged_app=True)
     bench("set-config", "cc_presentation_seed", "1")
     bench("set-config", "cc_presentation_intake", "1")
     bench("set-config", "cc_presentation_site", clone.CLONE_SITE)
     bench("set-config", "mute_emails", "1")
     bench("set-config", "cc_presentation_backup_sha256", "a" * 64)
     print(bench("execute", "centrochange_core.uat.presentation_acceptance.prepare"))
+    # Prepare the Site with the previous version, migrate it with the candidate,
+    # then perform the existing acceptance writes after the switch.
+    switch_backend(candidate)
+    bench("migrate")
+    clone.start_http(candidate, [], [], required=True)
     print(bench("execute", "centrochange_core.uat.presentation_acceptance.run"))
     print(bench("execute", "centrochange_core.uat.presentation_seed.inspect"))
     # This CI clone has one additional patient created by presentation_acceptance.
     # Explicit flags prevent the destructive booking acceptance on shared sites.
     bench("set-config", "cc_director_clone_test", "1")
     bench("set-config", "cc_director_clone_ci", "1")
-    from pathlib import Path
     director_test = Path(__file__).with_name('director_clone_acceptance.py').read_text()
     print(clone.run_cmd(["docker", "exec", "-i", "-w", "/home/frappe/frappe-bench",
                          clone.BACKEND_CONTAINER, "/home/frappe/frappe-bench/env/bin/python", "-"],
                         input_str=director_test))
+    clone.run_cmd(["docker", "exec", clone.BACKEND_CONTAINER, "sh", "-ec",
+                   "printf '%s' synthetic-post-release > sites/centrochange.local/private/files/cc207-commit-proof.txt"])
+    expected = business_state()
+    if expected[0]["Patient"] < 19 or expected[0]["Patient Appointment"] < 35 or expected[0]["CC Operational Receipt"] < 10:
+        raise RuntimeError("Missing post-migration synthetic business data")
+    switch_backend(previous)
+    clone.start_http(previous, [], [], required=True)
+    if business_state() != expected:
+        raise RuntimeError("Post-migration business records or file changed on application rollback")
+    print("PASS synthetic application rollback with post-migration data on the same DB and Site")
 finally:
     clone.cleanup()

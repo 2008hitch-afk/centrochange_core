@@ -4,6 +4,7 @@ on:
     branches:
       - feature/client-presentation-dataset-20261107
       - consolidation/issue-207
+      - main
 
 permissions:
   contents: read
@@ -80,9 +81,17 @@ jobs:
         run: python3 infra/verify_full_single_stack.py --source
       - name: Build pinned candidate image
         run: docker build -f infra/Dockerfile.single-stack-full --build-arg SINGLE_STACK_SOURCE_SHA=${{ github.sha }} -t cc205-ci:local .
+      - name: Build the previous UAT application from its recorded revision
+        env:
+          CC_PREVIOUS_SHA: b75455756cd3d182e0031aef27166e9a967a941a
+        run: |
+          baseline_dir="$(mktemp -d "$RUNNER_TEMP/cc-previous-XXXXXXXX")"
+          git archive "$CC_PREVIOUS_SHA" | tar -xf - -C "$baseline_dir"
+          docker build -f "$baseline_dir/infra/Dockerfile.single-stack-full" --build-arg SINGLE_STACK_SOURCE_SHA="$CC_PREVIOUS_SHA" -t cc205-ci:previous "$baseline_dir"
       - name: Execute empty-site guarded 4/18/17/35 Frappe/MariaDB acceptance
         env:
           CC_CLONE_IMAGE: cc205-ci:local
+          CC_PREVIOUS_IMAGE: cc205-ci:previous
         run: python3 infra/presentation_clone.py
       - name: Confirm isolated resources removed
         if: always()

@@ -79,7 +79,7 @@ def cleanup():
     log("Cleanup complete.")
 
 
-def setup_clone(seed_audit11_types=False, skip_uat_seed=False):
+def setup_clone(seed_audit11_types=False, skip_uat_seed=False, *, packaged_app=False):
     if skip_uat_seed and seed_audit11_types:
         raise RuntimeError('Presentation clone cannot mix with an AUDIT-11 fixture')
     log("Setting up 100% standalone synthetic isolated environment for AUDIT-09 (zero DEV contact)...")
@@ -137,14 +137,16 @@ def setup_clone(seed_audit11_types=False, skip_uat_seed=False):
     if not ready:
         raise RuntimeError("MariaDB failed to start in isolated clone")
 
-    # 5. Start isolated backend container with candidate code mounted
+    app_mount = [] if packaged_app else ['-v', f'{APP_DIR}:/home/frappe/frappe-bench/apps/centrochange_core:ro']
+    asset_mount = [] if packaged_app else ['-v', f'{APP_DIR}/centrochange_core/public:/home/frappe/frappe-bench/assets/centrochange_core:ro']
+    # Package rehearsals must load the code and assets embedded in the image.
     log(f"Starting isolated backend container {BACKEND_CONTAINER} using image {CLONE_IMAGE}...")
     run_cmd([
         'docker', 'run', '-d',
         '--name', BACKEND_CONTAINER,
         '--network', NET_NAME,
         '-v', f'{SITES_VOLUME}:/home/frappe/frappe-bench/sites',
-        '-v', f'{APP_DIR}:/home/frappe/frappe-bench/apps/centrochange_core:ro',
+        *app_mount,
         '-e', 'FRAPPE_STREAM_LOGGING=1',
         CLONE_IMAGE,
         'sleep', '7200'
@@ -259,6 +261,10 @@ frappe.db.commit()
         run_cmd(['docker', 'exec', '-i', '-w', '/home/frappe/frappe-bench', BACKEND_CONTAINER, 'env/bin/python', '-'], input_str=audit11_seed)
         log("Seeded AUDIT-11 public first meeting types in site_config.json before gunicorn start.")
 
+    start_http(CLONE_IMAGE, app_mount, asset_mount, required=packaged_app)
+
+
+def start_http(image, app_mount, asset_mount, *, required):
     # 7. Start gunicorn inside isolated backend container
     log("Starting gunicorn inside isolated backend container...")
     run_cmd([
@@ -281,9 +287,9 @@ frappe.db.commit()
         '-e', f'BACKEND={BACKEND_CONTAINER}:8000',
         '-e', f'FRAPPE_SITE_NAME_HEADER={CLONE_SITE}',
         '-v', f'{SITES_VOLUME}:/home/frappe/frappe-bench/sites',
-        '-v', f'{APP_DIR}:/home/frappe/frappe-bench/apps/centrochange_core:ro',
-        '-v', f'{APP_DIR}/centrochange_core/public:/home/frappe/frappe-bench/assets/centrochange_core:ro',
-        CLONE_IMAGE,
+        *app_mount,
+        *asset_mount,
+        image,
         '/usr/local/bin/entrypoint.sh', 'nginx-entrypoint.sh'
     ])
 
@@ -299,6 +305,8 @@ frappe.db.commit()
         if res.stdout.strip() in ('200', '302', '301'):
             ready = True
             break
+    if not ready and required:
+        raise RuntimeError("Packaged frontend did not respond")
     if not ready:
         log("Warning: frontend did not respond 200/302 within 30s")
     log("Isolated clone environment ready.")
