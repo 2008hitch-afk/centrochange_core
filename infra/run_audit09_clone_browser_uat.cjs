@@ -186,167 +186,9 @@ print(json.dumps({
   }
 
   try {
-    // =============================================================
-    // 1. PATIENTS ARCHIVE & DETAIL DRAWER (Desktop 1440x900)
-    // =============================================================
-    console.log('[BROWSER-UAT] 1. Manager Patient Detail Drawer Desktop...');
-    {
-      const context = await createContext(env.manager, 1440, 900);
-      const page = await context.newPage();
-      await openArchives(page);
-      await page.waitForSelector('.table-scroll', { timeout: 15000 });
-      await page.waitForTimeout(500);
-
-      // Open Patient detail drawer
-      const firstRow = page.locator('.table-scroll tbody tr').first();
-      if (await firstRow.isVisible()) {
-        await firstRow.click();
-        await page.waitForSelector('.drawer-content, .offcanvas, .property-list', { timeout: 5000 });
-        await page.waitForTimeout(500);
-        await saveShot(page, 'audit09-pazienti-detail-drawer-desktop.png');
-
-        // Close drawer
-        const closeBtn = page.locator('button[aria-label="Chiudi"], .btn-close, button:has-text("Chiudi")').first();
-        if (await closeBtn.isVisible()) {
-          await closeBtn.click();
-          await page.waitForTimeout(300);
-        }
-      }
-
-      // 2. Perform server-side search
-      console.log('[BROWSER-UAT] 2. Manager /premium#Archivi Desktop Search...');
-      const searchInput = page.locator('input[type="search"]').first();
-      if (await searchInput.isVisible()) {
-        await searchInput.fill('Mar');
-        await page.waitForTimeout(800); // debounce wait
-        await saveShot(page, 'audit09-pazienti-search-desktop.png');
-      }
-
-      await context.close();
-    }
-
-    // =============================================================
-    // 3. PRACTITIONERS ARCHIVE (Desktop 1440x900)
-    // =============================================================
-    console.log('[BROWSER-UAT] 3. Manager Practitioner Archive Desktop...');
-    {
-      const context = await createContext(env.manager, 1440, 900);
-      const page = await context.newPage();
-      await openArchives(page);
-      await page.locator('.archive-menu button[aria-label="Professionisti"]').click();
-      await waitForList(page, 'Professionisti');
-      await page.waitForTimeout(500);
-
-      await saveShot(page, 'audit09-professionisti-list-desktop.png');
-      await context.close();
-    }
-
-    // =============================================================
-    // 4. CENTER SERVICES CATALOG (Desktop 1440x900)
-    // =============================================================
-    console.log('[BROWSER-UAT] 4. Manager Center Service Catalog Desktop...');
-    {
-      const context = await createContext(env.manager, 1440, 900);
-      const page = await context.newPage();
-      await openArchives(page);
-      await page.locator('.archive-menu button[aria-label="Servizi del centro"]').click();
-      await page.waitForSelector('.table-scroll', { timeout: 15000 });
-      await page.waitForTimeout(500);
-
-      await saveShot(page, 'audit09-catalogo-servizi-desktop.png');
-      await context.close();
-    }
-
-    // =============================================================
-    // 5. ITEM PRICE / TARIFFS (Desktop 1440x900)
-    // =============================================================
-    console.log('[BROWSER-UAT] 5. Manager Item Price Desktop...');
-    {
-      const context = await createContext(env.manager, 1440, 900);
-      const page = await context.newPage();
-      await openArchives(page);
-      await page.locator('.archive-menu button[aria-label="Tariffe"]').click();
-      await page.waitForSelector('.table-scroll', { timeout: 15000 });
-      await page.waitForTimeout(500);
-
-      await saveShot(page, 'audit09-tariffe-desktop.png');
-      await context.close();
-    }
-
-    // =============================================================
-    // 6. SALES INVOICE WITH ITALIAN DOCSTATUS & DRAWER (Desktop 1440x900)
-    // =============================================================
-    console.log('[BROWSER-UAT] 6. Manager Sales Invoice Italian Docstatus Desktop...');
-    {
-      const context = await createContext(env.manager, 1440, 900);
-      const page = await context.newPage();
-      await openArchives(page);
-      await page.locator('.archive-menu button[aria-label="Fatture pazienti"]').click();
-      await page.waitForSelector('.table-scroll', { timeout: 15000 });
-      await page.waitForTimeout(500);
-
-      // Click first row to view drawer with Italian docstatus
-      const firstRow = page.locator('.table-scroll tbody tr').first();
-      if (await firstRow.isVisible()) {
-        await firstRow.click();
-        await page.waitForSelector('.drawer-content, .offcanvas, .property-list', { timeout: 5000 });
-        await page.waitForTimeout(500);
-      }
-
-      await saveShot(page, 'audit09-fatture-pazienti-docstatus-desktop.png');
-      await context.close();
-    }
-
-    // =============================================================
-    // 7. PAYMENT ENTRY READ-ONLY (Desktop 1440x900)
-    // =============================================================
-    console.log('[BROWSER-UAT] 7. Manager Payment Entry Read-Only Desktop...');
-    {
-      const context = await createContext(env.manager, 1440, 900);
-      const page = await context.newPage();
-      await openArchives(page);
-      await page.locator('.archive-menu button[aria-label="Pagamenti"]').click();
-      await page.waitForSelector('.table-scroll', { timeout: 15000 });
-      await page.waitForTimeout(500);
-
-      await saveShot(page, 'audit09-pagamenti-readonly-desktop.png');
-      await context.close();
-    }
-
-    // =============================================================
-    // 8. PATIENTS ARCHIVE (Mobile 390x844)
-    // =============================================================
-    console.log('[BROWSER-UAT] 8. Manager Patient Archive Mobile...');
-    {
-      const context = await createContext(env.manager, 390, 844);
-      const page = await context.newPage();
-      await openArchives(page);
-      await page.waitForTimeout(500);
-
-      await saveShot(page, 'audit09-pazienti-mobile.png');
-      await context.close();
-    }
-
-    // =============================================================
-    // 9. SALES INVOICE (Mobile 390x844)
-    // =============================================================
-    console.log('[BROWSER-UAT] 9. Manager Sales Invoice Mobile...');
-    {
-      const context = await createContext(env.manager, 390, 844);
-      const page = await context.newPage();
-      await openArchives(page);
-      await page.locator('.archive-menu button[aria-label="Fatture pazienti"]').click();
-      await page.waitForSelector('.table-scroll', { timeout: 15000 });
-      await page.waitForTimeout(500);
-
-      await saveShot(page, 'audit09-fatture-mobile.png');
-      await context.close();
-    }
-
-    // Every archive must expose a real list row and a real detail drawer, at both
-    // approved viewport sizes. A screenshot alone is never a functional PASS.
+    // Nine administrative and fiscal lists remain in Archives. Patient and
+    // practitioner records have their own operating views.
     const archives = [
-      ['Pazienti', 'patient'], ['Professionisti', 'practitioner'],
       ['Articoli', 'item'], ['Tariffe', 'price'], ['Tipi seduta', 'appointment-type'],
       ['Servizi del centro', 'center-service'], ['Modelli pacchetto', 'package-template'],
       ['Fatture pazienti', 'sales-invoice'], ['Fatture professionisti', 'purchase-invoice'],
@@ -355,22 +197,55 @@ print(json.dumps({
     for (const [width, height, viewport] of [[1440, 900, 'desktop'], [390, 844, 'mobile']]) {
       const context = await createContext(env.manager, width, height);
       const page = await context.newPage();
+      for (const profile of [
+        { view: 'Pazienti', detail: 'patient_detail', save: 'patient_save', edit: 'Modifica scheda', dialog: 'Modifica paziente', submit: 'Salva' },
+        { view: 'Professionisti', detail: 'practitioner_detail', save: 'practitioner_save', edit: 'Modifica professionista', dialog: 'Modifica professionista', submit: 'Salva modifiche' }
+      ]) {
+        await page.goto(`http://centrochange.local:${PORT}/premium?center=${encodeURIComponent(env.center)}#${profile.view}`);
+        const firstRow = page.locator('main tbody tr').filter({ hasNotText: 'Storico' }).first();
+        const matchesDetail = response => response.url().includes('operations.profiles.' + profile.detail) && response.ok();
+        const selected = page.waitForResponse(matchesDetail);
+        await firstRow.click();
+        const original = (await (await selected).json()).message;
+        const edit = page.getByRole('button', { name: profile.edit, exact: true });
+        await edit.waitFor();
+        await saveShot(page, `audit09-${profile.detail}-${viewport}.png`);
+        for (const value of ['Verifica sintetica ' + viewport, original.first_name]) {
+          await edit.click();
+          const form = page.getByRole('dialog', { name: profile.dialog });
+          await form.getByLabel(/^Nome(?: |$)/).fill(value);
+          // The synthetic fixtures can have a display alias in place of a raw surname.
+          await form.getByLabel(/^Cognome(?: |$)/).fill(original.last_name || '');
+          await form.getByLabel(/^Motivo/).fill('Prova sintetica reversibile');
+          const saved = page.waitForResponse(r => r.url().includes('operations.profiles.' + profile.save) && r.request().method() === 'POST');
+          const fresh = page.waitForResponse(r => matchesDetail(r) && new URL(r.url()).searchParams.get('name') === original.name);
+          await form.getByRole('button', { name: profile.submit, exact: true }).click();
+          const response = await saved;
+          assert.ok(response.ok(), profile.view + ' profile save failed');
+          const current = (await (await fresh).json()).message;
+          assert.strictEqual(current.first_name, value);
+          assert.strictEqual(current.name, original.name);
+          assert.strictEqual(current.last_name || '', original.last_name || '');
+          await form.waitFor({ state: 'hidden' });
+        }
+      }
       await openArchives(page);
+      for (const label of ['Pazienti', 'Professionisti']) {
+        assert.strictEqual(await page.locator('.archive-menu').getByRole('button', {name: label, exact: true}).count(), 0);
+      }
       for (const [label, slug] of archives) {
         await page.locator(`.archive-menu button[aria-label="${label}"]`).click();
         await waitForList(page, label);
         assert.strictEqual(await page.locator('.archive-panel [role="alert"]').count(), 0, `${label}: list error`);
         await page.locator('.archive-panel tbody tr').first().click();
-        await page.locator('.drawer[role="dialog"] .property-list').first().waitFor({ state: 'visible', timeout: 10000 });
-        assert.ok(await page.locator('.drawer[role="dialog"] .property-list dt').count() > 0, `${label}: empty detail`);
+        await page.locator('.archive-detail-page .property-list').first().waitFor({ state: 'visible', timeout: 10000 });
+        assert.ok(await page.locator('.archive-detail-page .property-list dt').count() > 0, `${label}: empty detail`);
         await saveShot(page, `audit09-${slug}-detail-${viewport}.png`);
-        await page.locator('.drawer[role="dialog"] button[aria-label="Chiudi"]').click();
+        await page.locator('.archive-detail-page .patient-back').click();
       }
       // Change and restore only synthetic clone records. Compare the canonical ID
       // and the saved field through the real detail and mutation HTTP responses.
       for (const [label, fieldLabel, field, detailMethod, saveMethod] of [
-        ['Pazienti', 'Nome', 'first_name', 'operations.profiles.patient_detail', 'operations.profiles.patient_save'],
-        ['Professionisti', 'Nome', 'first_name', 'operations.profiles.practitioner_detail', 'operations.profiles.practitioner_save'],
         ['Articoli', 'Articolo', 'item_name', 'catalog.detail', 'catalog.item_save'],
         ['Modelli pacchetto', 'Modello', 'title', 'catalog.detail', 'catalog.package_template_save']
       ]) {
@@ -379,10 +254,10 @@ print(json.dumps({
         const detailResponse = page.waitForResponse(r => r.url().includes(detailMethod) && r.ok());
         await page.locator('.archive-panel tbody tr').first().click();
         const original = (await (await detailResponse).json()).message;
-        const drawer = page.locator('.drawer[role="dialog"]');
+        const drawer = page.locator('.archive-detail-page');
         await drawer.getByRole('button', { name: 'Modifica scheda' }).click();
         const change = async value => {
-          const form = page.getByRole('dialog', { name: /Modifica/ });
+          const form = page.locator('.archive-edit');
           await form.getByLabel(fieldLabel).first().fill(value);
           await form.getByLabel('Motivo della modifica').fill('Prova sintetica reversibile');
           await form.getByRole('button', { name: 'Rivedi modifica' }).click();
@@ -412,7 +287,7 @@ print(json.dumps({
         for (const [key, value] of Object.entries(original)) {
           if (key !== 'modified') assert.deepStrictEqual(verify[key], value, `${label}: field ${key} changed after restoration`);
         }
-        await drawer.getByRole('button', { name: 'Chiudi' }).click();
+        await drawer.getByRole('button', { name: 'Torna agli archivi' }).click();
       }
       await page.locator('.archive-menu button[aria-label="Fatture pazienti"]').click();
       for (const [id, cancelled] of [[env.confirmed_invoice, false], [env.cancelled_invoice, true]]) {
@@ -420,12 +295,13 @@ print(json.dumps({
         await search.fill(id);
         await page.locator('.archive-panel tbody tr').first().waitFor({ state: 'visible', timeout: 15000 });
         const response = page.waitForResponse(r => r.url().includes('finance.documents.detail') && new URL(r.url()).searchParams.get('name') === id);
-        await page.locator('.archive-panel tbody tr').first().click();
+        const invoice = page.locator('.archive-panel tbody tr').filter({ hasText: id }).first();
+        const listParty = (await invoice.locator('td').nth(1).innerText()).trim();
+        await invoice.click();
         const document = (await (await response).json()).message;
         assert.strictEqual(document.name, id);
-        const listParty = (await page.locator('.archive-panel tbody tr').first().locator('td').nth(1).innerText()).trim();
         assert.strictEqual(listParty, document.party || '—', 'Elenco e documento hanno soggetti diversi');
-        const drawer = page.locator('.drawer[role="dialog"]');
+        const drawer = page.locator('.archive-detail-page');
         await drawer.getByRole('heading', { name: 'Documento completo' }).waitFor();
         if (document.party) assert.strictEqual(await drawer.getByText(document.party, { exact: true }).count(), 2, 'Riepilogo e documento hanno soggetti diversi');
         await drawer.getByRole('heading', { name: 'Servizi e articoli' }).waitFor();
@@ -439,19 +315,19 @@ print(json.dumps({
           await page.getByRole('dialog', { name: /Anteprima/ }).getByRole('button', { name: 'Chiudi' }).first().click();
         }
         await saveShot(page, `audit09-final-${cancelled ? 'cancelled' : 'confirmed'}-${viewport}.png`);
-        await drawer.getByRole('button', { name: 'Chiudi' }).click();
+        await drawer.getByRole('button', { name: 'Torna agli archivi' }).click();
       }
       await page.locator('.archive-menu button[aria-label="Fatture professionisti"]').click();
       await page.locator('.archive-panel input[type="search"]').fill(env.confirmed_purchase);
       await page.locator('.archive-panel tbody tr').first().waitFor({ state: 'visible', timeout: 15000 });
       const purchaseResponse = page.waitForResponse(r => r.url().includes('finance.documents.detail') && new URL(r.url()).searchParams.get('name') === env.confirmed_purchase);
-      await page.locator('.archive-panel tbody tr').first().click();
+      await page.locator('.archive-panel tbody tr').filter({hasText: env.confirmed_purchase}).first().click();
       assert.strictEqual((await (await purchaseResponse).json()).message.name, env.confirmed_purchase);
-      const purchaseDrawer = page.locator('.drawer[role="dialog"]');
+      const purchaseDrawer = page.locator('.archive-detail-page');
       await purchaseDrawer.getByRole('button', { name: 'Anteprima e stampa' }).click();
       await checkPrint(page, viewport, 'purchase');
       await page.getByRole('dialog', { name: /Anteprima/ }).getByRole('button', { name: 'Chiudi' }).first().click();
-      await purchaseDrawer.getByRole('button', { name: 'Chiudi' }).click();
+      await purchaseDrawer.getByRole('button', { name: 'Torna agli archivi' }).click();
       for (const area of ['Agenda', 'Report', 'Finanza']) {
         const menu = page.getByRole('button', { name: 'Apri menu' });
         if (await menu.isVisible()) await menu.click();
@@ -464,7 +340,7 @@ print(json.dumps({
       await context.close();
     }
 
-    console.log(`[BROWSER-UAT] Successfully completed all 11 archive list/detail checks at desktop/mobile. Screenshots:`, captured);
+    console.log(`[BROWSER-UAT] Successfully completed nine archive and two dedicated profile workflows at desktop/mobile. Screenshots:`, captured);
   } finally {
     await browser.close();
   }

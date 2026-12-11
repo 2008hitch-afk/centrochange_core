@@ -27,17 +27,31 @@ const managerSid=sid(env.manager);let proSid=sid(env.professional);
   assert(!/@example\.invalid/i.test(await p.locator('.panel').innerText()),'Synthetic account identifiers are shown instead of readable aliases');await p.screenshot({path:path.join(out,`access-${tag}.png`)});
   await p.goto('http://centrochange.local:8099/premium#Archivi',{waitUntil:'networkidle'});
   await p.locator('.center-selector select').selectOption(env.center);const nav=p.getByRole('navigation',{name:'Tipi di archivio'});await nav.waitFor();
-  for(const label of ['Pazienti','Professionisti','Articoli','Tariffe','Tipi seduta','Servizi del centro','Modelli pacchetto','Fatture pazienti','Fatture professionisti','Pagamenti','Movimenti bancari']){
+  for(const label of ['Articoli','Tariffe','Tipi seduta','Servizi del centro','Modelli pacchetto','Fatture pazienti','Fatture professionisti','Pagamenti','Movimenti bancari']){
    await nav.getByRole('button',{name:label,exact:true}).click();await p.getByRole('heading',{name:label,exact:true}).last().waitFor();await p.locator('.panel-loading').waitFor({state:'hidden'});const rows=p.locator('.archive-panel tbody tr');const count=await rows.count();
    if(count){await rows.first().click();await p.locator('.archive-detail-page').waitFor();assert.strictEqual(await p.getByRole('dialog').count(),0,`overlap ${label}`);await p.screenshot({path:path.join(out,`archive-${label.replaceAll(' ','-')}-${tag}.png`)});await p.getByRole('button',{name:'Torna agli archivi'}).click()}
    else console.log('GOAL75_CLONE_ARCHIVE_EMPTY',tag,label);
    console.log(count ? 'GOAL75_CLONE_ARCHIVE_DETAIL_PASS' : 'GOAL75_CLONE_ARCHIVE_LIST_EMPTY',tag,label,count);
   }
-  await nav.getByRole('button',{name:'Professionisti',exact:true}).click();await p.locator('.archive-panel tbody tr').first().click();await p.getByRole('button',{name:'Modifica scheda'}).click();await p.locator('.archive-edit h2').waitFor();assert.strictEqual(await p.getByRole('dialog').count(),0);await p.screenshot({path:path.join(out,`archive-practitioner-edit-${tag}.png`)});
-  if(tag==='desktop'){
-   await p.locator('.archive-edit').getByLabel('Nome',{exact:false}).first().fill('Professionista Sintetico UX');await p.locator('.archive-edit').getByLabel('Motivo').fill('GOAL75 rettifica sintetica clone');await p.getByRole('button',{name:'Rivedi modifica'}).click();assert((await p.locator('.archive-review').innerText()).includes('GOAL75 rettifica sintetica clone'));
-   const response=p.waitForResponse(r=>r.url().includes('profiles.practitioner_save')&&r.request().method()==='POST');await p.getByRole('button',{name:'Conferma salvataggio'}).click();assert((await response).ok());await p.getByText('Scheda salvata con successo.').waitFor();console.log('GOAL75_CLONE_PRACTITIONER_EDIT_PASS',tag)
-  } else {await p.keyboard.press('Escape');assert.strictEqual(await p.locator('.archive-edit').count(),0)}
+  await p.goto(`http://centrochange.local:8099/premium?center=${encodeURIComponent(env.center)}#Professionisti`);
+  await p.locator('main tbody tr').first().click();
+  await p.getByRole('button', {name: 'Modifica professionista'}).click();
+  const profile = p.getByRole('dialog', {name: 'Modifica professionista'});
+  await profile.waitFor();
+  await p.screenshot({path: path.join(out, `practitioner-edit-${tag}.png`)});
+  if (tag === 'desktop') {
+    await profile.getByLabel(/^Nome(?: |$)/).fill('Professionista Sintetico UX');
+    await profile.getByLabel('Motivo della modifica').fill('Rettifica sintetica clone');
+    const saved = p.waitForResponse(r => r.url().includes('profiles.practitioner_save') && r.request().method() === 'POST');
+    await profile.getByRole('button', {name: 'Salva modifiche'}).click();
+    assert((await saved).ok());
+    await profile.waitFor({state: 'hidden'});
+    await p.locator('.professional-detail-page').getByText('Professionista Sintetico UX', {exact: true}).first().waitFor();
+    console.log('GOAL75_CLONE_PRACTITIONER_EDIT_PASS', tag);
+  } else {
+    await profile.getByRole('button', {name: 'Annulla'}).click();
+    await profile.waitFor({state: 'hidden'});
+  }
   await p.goto(`http://centrochange.local:8099/premium?center=${encodeURIComponent(env.center)}#Gestione%20accessi`,{waitUntil:'networkidle'});await p.getByRole('heading',{name:'Gestione accessi'}).waitFor();assert.strictEqual(await p.locator('.center-selector select').inputValue(),env.center,'Unexpected center before membership test');
 
   const transport=await p.evaluate(async ({center,user})=>{const base='/api/method/centrochange_core.security.lifecycle.set_membership';const params=new URLSearchParams({user,center,active:'0',reason:'Synthetic negative transport'});return [(await fetch(base+'?'+params)).status,(await fetch(base,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:params})).status]}, {center:env.center,user:env.professional});assert([403,405].includes(transport[0])&&[400,403].includes(transport[1]),JSON.stringify(transport));console.log('AUDIT10_HTTP_METHOD_CSRF_PASS',tag,transport.join(','));
