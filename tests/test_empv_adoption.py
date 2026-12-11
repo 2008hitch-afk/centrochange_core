@@ -64,8 +64,9 @@ class EmpvBrownfieldAdoptionTests(unittest.TestCase):
                 f = ROOT / ".agents" / "skills" / name / "SKILL.md"
                 self.assertTrue(f.is_file(), name)
                 self.assertTrue(f.read_text(encoding="utf-8").startswith("---\n"))
-        self.assertIn("AUDIT-11", (ROOT / "AGENTS.md").read_text())
-        self.assertIn("AUDIT-11", (ROOT / "docs/qa/ACTIVE-GOAL-ROUTER.md").read_text())
+        self.assertIn("docs/STATUS.md", (ROOT / "AGENTS.md").read_text())
+        self.assertIn("../STATUS.md", (ROOT / "docs/qa/ACTIVE-GOAL-ROUTER.md").read_text())
+        self.assertTrue((ROOT / "docs/STATUS.md").is_file())
 
     def test_feedback_config_is_local_only_and_has_distinct_browser_port(self):
         config_file = ROOT / "factory/dev-feedback.example.json"
