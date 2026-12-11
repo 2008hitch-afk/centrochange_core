@@ -21,7 +21,7 @@ Usare `PASS/FAIL/BLOCKED/NOT_TESTED`; non convertire retroattivamente PASS di bu
 
 ## Evidenza finale
 
-- Report `PREMIUM-FRONTEND-GOAL-COMPLETION-REPORT.md` con build SHA, matrice delle route/ruoli/API/test, screenshot sintetici, log sanitizzati, performance prima/dopo, sicurezza e limiti.
+- Registrare nella matrice canonica e sulla PR la SHA, le route, i ruoli, le API esercitate, l’evidenza sintetica, le misure e i limiti.
 - Distinzione `TECHNICAL PASS` / `READY_FOR_OWNER_VISUAL_UAT` / `OWNER ACCEPTED` / `RELEASED`.
 - Goal Learning Extraction secondo policy HITCH: solo generalized learning `CANDIDATE` sanitizzati, mai APPROVATO automaticamente.
 

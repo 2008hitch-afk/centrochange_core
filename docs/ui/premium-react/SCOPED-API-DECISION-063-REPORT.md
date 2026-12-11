@@ -1,6 +1,6 @@
 # #148 · DECISION-063 — API React/Frappe candidate
 
-**Esito 21/10/2026:** `API_CODED / SYNTHETIC_API_QA_PASS / LIVE_BACKEND_NOT_VERIFIED / PARTIAL`. Questa è implementazione su branch della [PR DRAFT #150](https://github.com/2008hitch-afk/centrochange_core/pull/150). Nessuna API nuova è stata installata su `centrochange-dev`. [DECISION-063](https://github.com/2008hitch-afk/hitch-client-discovery/blob/main/clients/HC-0005/decisions/DECISION-063-authorize-scoped-react-api-implementation.md) autorizza codice/test isolati; [mandato main](https://github.com/2008hitch-afk/centrochange_core/blob/main/docs/ui/PREMIUM-REACT-SCOPED-API-IMPLEMENTATION-v1.md) esclude nuove policy e runtime.
+Il report documenta i test della [PR #150](https://github.com/2008hitch-afk/centrochange_core/pull/150). Per i permessi e lo stato attuali consultare [DECISIONS](../../DECISIONS.md) e la [matrice funzionale](../../qa/FUNCTIONAL-COVERAGE-DETAIL.csv).
 
 ## Fonti e confine
 
@@ -45,8 +45,3 @@ Le liste nuove usano pagine di massimo 100 righe, offset massimo 10.000; la UI e
 | `npx playwright test --config playwright.config.ts --workers=2` | 77 PASS + 1 SKIP intenzionale: preview storica isolata, nessun POST Frappe |
 
 22 nuovi screenshot dei dettagli desktop/mobile sono in `docs/evidence/issue-148/scoped-*.png`; schermate e fixture sono sintetiche.
-
-## Decisione residua unica
-
-1. **Contratti ancora chiusi:** creazione standalone di Item (nessun centro canonico prima di un link a Appointment Type/CC Center Service); creazione Patient oltre al vecchio intake sintetico (`uid`, sesso, deduplica e assegnazione necessitano policy); creazione Practitioner con `user_id`/membership iniziale; rinomina dell'identificativo `Appointment Type`; cambio `service_item` di template emesso e tariffe `valid_from`/listino/valuta di record esistenti. Approvare un processo atomico per queste operazioni o mantenerle bloccate. Patient↔Customer arbitrario, Payment Entry create/allocate diretti e nuove regole contabili/cliniche restano esclusi da DECISION-063, non vengono proposti come scorciatoie.
-2. **Unico gate runtime, non eseguito:** verificare nuovamente risorse e backup/restore del solo `centrochange-dev` secondo [piano single-stack](SINGLE-STACK-EXECUTION-GATE-2026-10-21.md), autorizzare intervento controllato, poi test Frappe pinned con 7 identità+Guest, ACL/API native, CSRF, centro A/B, audit/idempotenza/rollback, contabilità, prestazioni, screenshot e UAT grafica Owner. Fino ad allora PR #150 resta DRAFT / PARTIAL, nessun deploy o merge.

@@ -2,6 +2,8 @@
 
 Frappe/ERPNext/Marley are the authoritative backend; Premium React is the single client-facing management interface. This document describes component responsibilities, not the live release. See [current decisions](docs/DECISIONS.md) and [operational status](docs/STATUS.md) for requirements, candidate gaps and verification.
 
+The Vite application under `frontend/premium` builds separate workspace and public booking entry points. Frappe serves them from the same Site and supplies the workspace session and CSRF token. React calls the same-origin domain APIs. The scoped archive exposes five catalogues and four financial document lists. Patient and practitioner records open in their dedicated views.
+
 ## Native ownership
 
 Frappe owns authentication, User/Role primitives, permission hooks, private File storage, Communication/Notification Log, scheduler/queues and native backup. ERPNext owns Company, Customer, Supplier, Account, Cost Center, Item/Item Price/Price List, Mode of Payment, Sales Invoice, Purchase Invoice, Payment Entry, Bank/Bank Account/Bank Transaction, GL and Payment Ledger. Marley Healthcare owns the central Patient, Healthcare Practitioner identity, canonical Patient Appointment, Practitioner Schedule and Practitioner Availability. Branch is the shared center registry; explicit native Cost Center/Company mappings carry accounting context.

@@ -43,7 +43,7 @@ La HEAD corrente non modifica file `app/centrochange_core`, sorgenti React, lock
 
 ## Secondo tentativo e gate Owner unico
 
-La procedura completa è nella sezione «Recovery completa» di `SINGLE-STACK-COMPLETE-REBUILD-EXECUTION-PLAN.md`. Il nuovo gate deve nominare **solo**: project `centrochange-dev`, Site `centrochange.local`, DB `_4f614b4543aa5230`, sei processi app da ricreare condizionatamente, quattro volumi DEV da preservare, immagine candidata ID completo sopra e precedente ID completo, due checkpoint/chiavi da preservare, nuovi checkpoint/chiave privati, quattro container restore `cc148-restore-{db,runner,redis-cache,redis-queue}`, due volumi `cc148-restore-{db-data,sites}` e rete interna `cc148-restore-net`. Nessun secondo stack permanente, no migrate, no reset, no attivazione UI primaria.
+Il tentativo e il relativo recovery sono tracciati nella [PR #150](https://github.com/2008hitch-afk/centrochange_core/pull/150). Le verifiche applicabili a UAT sono nel [runbook](../../../infra/README.md).
 
 **Autorizzazione richiesta all'Owner:** un nuovo tentativo condizionato con preflight, freeze ≤120 minuti, nuovo backup completo cifrato, decrittazione/verifica, restore reale isolato e confronto Site+DB, poi soltanto se `PASS_RESTORE` e gli altri gate sono PASS ricreazione dei sei container app nell'unico DEV e collaudo live integrale. Su qualsiasi discrepanza di file, schema, sicurezza, segreti, OOM/PSI, configurazione o finestra: STOP e rollback soltanto se dimostrato sicuro. Le risorse restore temporanee vanno rimosse per ID dopo evidenza; backup/chiavi/immagine precedente restano. L'approvazione DECISION-064 del primo ciclo non autorizza automaticamente questo secondo tentativo.
 
