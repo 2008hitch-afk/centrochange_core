@@ -4,6 +4,8 @@
 The manifest belongs *inside* the encrypted checkpoint. Never print its paths or
 file contents in command output: private/files and private/uat are sensitive.
 """
+from contextlib import contextmanager
+import shutil
 import hashlib
 from collections import Counter
 import gzip
@@ -204,7 +206,8 @@ def load_manifest(path):
     return result
 
 
-def verify_bundle(archive, expected_components=None, *, temp_root=None):
+@contextmanager
+def verified_components(archive, expected_components=None, *, temp_root=None):
     """Verify a decrypted outer checkpoint before any restore command runs."""
     files = {}
     expected_sizes = None
@@ -273,8 +276,13 @@ def verify_bundle(archive, expected_components=None, *, temp_root=None):
                 raise ValueError("Checkpoint component hash or size mismatch")
         manifest = load_manifest(files["site-manifest.json"])
         result = compare(manifest, tar_manifest(files["site-tree.tar"]))
-        return {"components": len(files), "site_entries": result["entries_checked"],
-                "site_files": result["files_checked"]}
+        yield files, {"components": len(files), "site_entries": result["entries_checked"],
+                      "site_files": result["files_checked"]}
+
+
+def verify_bundle(archive, expected_components=None, *, temp_root=None):
+    with verified_components(archive, expected_components, temp_root=temp_root) as (_, result):
+        return result
 
 
 def _file_digest(path):
@@ -282,7 +290,8 @@ def _file_digest(path):
         return _digest(data)
 
 
-def verify_encrypted(encrypted, key, inventory, *, temp_root=None):
+@contextmanager
+def open_encrypted(encrypted, key, inventory, *, temp_root=None):
     """Check ciphertext fingerprint, decrypt privately, then validate every member."""
     for value in (encrypted, key, inventory):
         path = Path(value).resolve()
@@ -302,14 +311,27 @@ def verify_encrypted(encrypted, key, inventory, *, temp_root=None):
         home = Path(temporary) / "gnupg"
         home.mkdir(mode=0o700)
         clear = Path(temporary) / "backup.tar"
+        sizes = [item["size"] for item in report["components"]]
+        if len(sizes) != 6 or any(type(size) is not int or size < 0 for size in sizes):
+            raise ValueError("Invalid checkpoint component size inventory")
+        # Six tar members, including extended headers and record padding.
+        limit = sum(sizes) + 1024 * 1024
+        if shutil.disk_usage(temporary).free < limit * 2:
+            raise ValueError("Insufficient space for authenticated checkpoint and components")
         result = subprocess.run([
-            "gpg", "--homedir", str(home), "--batch", "--yes", "--pinentry-mode", "loopback",
+            "gpg", "--max-output", str(limit), "--homedir", str(home), "--batch", "--yes", "--pinentry-mode", "loopback",
             "--passphrase-file", str(key), "--decrypt", "--output", str(clear), str(encrypted)
         ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
         if result.returncode:
             raise ValueError("Checkpoint decryption failed")
         os.chmod(clear, 0o600)
-        return verify_bundle(clear, report["components"], temp_root=temp_root)
+        with verified_components(clear, report["components"], temp_root=temporary) as verified:
+            yield verified
+
+
+def verify_encrypted(encrypted, key, inventory, *, temp_root=None):
+    with open_encrypted(encrypted, key, inventory, temp_root=temp_root) as (_, result):
+        return result
 
 
 if __name__ == "__main__":

@@ -1,372 +1,240 @@
 #!/usr/bin/env python3
-"""Disabled legacy restore rehearsal; it does not provide a verified restore.
-
-The legacy implementation uses fixed Docker resource names and a network that is
-not isolated from external providers. Its cleanup may remove existing resources.
-Do not remove the fail-closed guard without replacing and reviewing the procedure.
-"""
-
+"""Rehearse a six-component UAT checkpoint in disposable, disconnected containers."""
 import argparse
+from contextlib import contextmanager
 import gzip
+import hashlib
 import json
-import os
+from pathlib import Path
 import re
 import secrets
 import shutil
+import signal
 import subprocess
 import sys
-import tarfile
 import tempfile
 import time
-from pathlib import Path
 
-ROOT_DIR = Path(__file__).resolve().parent.parent
-
-RESTORE_NET = 'cc171-restore-net'
-RESTORE_DB = 'cc171-restore-db'
-RESTORE_REDIS = 'cc171-restore-redis'
-RESTORE_RUNNER = 'cc171-restore-runner'
-RESTORE_SITES_VOL = 'cc171-restore-sites'
-
-SITE_NAME = 'centrochange.local'
-DB_NAME = '_4f614b4543aa5230'
-DB_USER = '_4f614b4543aa5230'
-
-MARIADB_IMAGE = 'mariadb:11.8.8@sha256:24e76fcec8c003a0362d0dd53f4806e7e79458d7fdeaf47437760e19496f5a9c'
-REDIS_IMAGE = 'redis:8.6.5-alpine@sha256:cd218f4b106a332c5c992e38a9480bfb9d7e9f8f7b0ec9a0023bfa36d9a408f9'
-DEFAULT_RUNNER_IMAGE = 'cc171-professionals:343f8a9'
+from premium_site_checkpoint import open_encrypted
 
 
-def _redact(val):
-    if not val:
-        return val
-    s = str(val)
-    s = re.sub(r'(-p|--password=|password=|MYSQL_PWD=|IDENTIFIED BY\s+[\'\"])([^\s\'";]+)', r'\1[REDACTED]', s, flags=re.IGNORECASE)
-    s = re.sub(r'\b[0-9a-f]{32}\b', '[REDACTED_SECRET]', s)
-    return s
+MIB = 1024 * 1024
+SITES = "/home/frappe/frappe-bench/sites"
+LABEL = "org.centrochange.restore"
+HERE = Path(__file__).resolve().parent
 
 
-def log(msg):
-    print(f"[{time.strftime('%H:%M:%S')}] {_redact(msg)}", flush=True)
+def command(args, *, data=None, timeout=120):
+    result = subprocess.run(args, input=data, capture_output=True, timeout=timeout)
+    if result.returncode:
+        # CLI, SQL, and Site diagnostics can include private material.
+        raise RuntimeError(f"{args[0]} {args[1]} failed (exit {result.returncode})")
+    return result.stdout
 
 
-def run_cmd(cmd, check=True, capture=True, input_str=None):
-    res = subprocess.run(cmd, shell=isinstance(cmd, str), check=False,
-                         capture_output=capture, text=True, input=input_str)
-    if check and res.returncode != 0:
-        log(f"Command failed (code {res.returncode}): {_redact(cmd)}")
-        if res.stdout:
-            log(f"STDOUT:\n{_redact(res.stdout)}")
-        if res.stderr:
-            log(f"STDERR:\n{_redact(res.stderr)}")
-        safe_cmd = [_redact(c) for c in cmd] if isinstance(cmd, list) else _redact(cmd)
-        raise subprocess.CalledProcessError(res.returncode, safe_cmd, output=_redact(res.stdout), stderr=_redact(res.stderr))
-    return res.stdout if capture else ""
-
-
-def cleanup():
-    log("Cleaning up isolated restore resources...")
-    for c in [RESTORE_RUNNER, RESTORE_DB, RESTORE_REDIS]:
-        subprocess.run(['docker', 'rm', '-f', c], capture_output=True)
-    subprocess.run(['docker', 'volume', 'rm', '-f', RESTORE_SITES_VOL], capture_output=True)
-    subprocess.run(['docker', 'network', 'rm', RESTORE_NET], capture_output=True)
-    log("Cleanup complete.")
-
-
-def run_mariadb_sql(container, user, password, sql, db=None):
-    script = f"""cat << 'EOF' > /tmp/.client.cnf
-[client]
-user={user}
-password={password}
-protocol=socket
-EOF
-chmod 600 /tmp/.client.cnf
-mariadb --defaults-file=/tmp/.client.cnf {'`' + db + '`' if db else ''} << 'EOF'
-{sql}
-EOF
-rm -f /tmp/.client.cnf
-"""
-    run_cmd(['docker', 'exec', '-i', container, 'sh'], input_str=script)
-
-
-def verify_isolated_restore(encrypted_path, key_path, inventory_path, runner_image=DEFAULT_RUNNER_IMAGE):
-    raise RuntimeError('unsafe legacy restore disabled; a verified isolated restore procedure is required')
-    encrypted_path = Path(encrypted_path).resolve()
-    key_path = Path(key_path).resolve()
-    inventory_path = Path(inventory_path).resolve()
-
-    if not encrypted_path.is_file():
-        raise FileNotFoundError(f"Encrypted backup not found: {encrypted_path}")
-    if not key_path.is_file():
-        raise FileNotFoundError(f"Key file not found: {key_path}")
-    if not inventory_path.is_file():
-        raise FileNotFoundError(f"Inventory file not found: {inventory_path}")
-
-    log(f"Starting isolated restore test using backup {encrypted_path.name}")
-    cleanup()
-
-    temp_dir = Path(tempfile.mkdtemp(prefix='cc171-restore-test-'))
-    temp_dir.chmod(0o700)
-
+@contextmanager
+def disconnected(image, mounts, options, *, memory=1200, namespace=None):
+    if not re.fullmatch(r"sha256:[0-9a-f]{64}", image):
+        raise ValueError("An immutable, local Docker image ID is required")
+    volumes = json.loads(command(["docker", "image", "inspect", image]))[0]["Config"].get("Volumes") or {}
+    if set(volumes) - mounts.keys():
+        raise ValueError("Every image volume must be covered by tmpfs")
+    nonce = secrets.token_hex(16)
+    name = "cc207-restore-" + nonce
+    network = "none"
+    if namespace:
+        peer = json.loads(command(["docker", "inspect", namespace]))[0]
+        if (peer["Id"] != namespace or peer["HostConfig"]["NetworkMode"] != "none"
+                or not peer["Config"]["Labels"].get(LABEL)):
+            raise ValueError("Peer must be a disconnected rehearsal container")
+        network = f"container:{namespace}"
+    args = ["docker", "create", "--name", name, "--pull=never", f"--network={network}", "--log-driver=none",
+            "--cpus=1", f"--memory={memory}m", f"--memory-swap={memory}m", "--pids-limit=128",
+            "--label", f"{LABEL}={nonce}"]
+    for path, size in mounts.items():
+        args.extend(["--tmpfs", f"{path}:rw,nosuid,nodev,size={size}m"])
     try:
-        # Step 1: Decrypt backup archive
-        log("Decrypting backup archive in isolated temp dir...")
-        home = temp_dir / 'gnupg'
-        home.mkdir(mode=0o700)
-        decrypted_tar = temp_dir / 'backup.tar'
-
-        decrypt_cmd = [
-            'gpg', '--homedir', str(home), '--batch', '--yes', '--pinentry-mode', 'loopback',
-            '--passphrase-file', str(key_path), '--decrypt', '--output', str(decrypted_tar), str(encrypted_path)
-        ]
-        run_cmd(decrypt_cmd)
-        decrypted_tar.chmod(0o600)
-
-        # Step 2: Extract backup bundle
-        log("Extracting and inspecting backup components...")
-        extracted_dir = temp_dir / 'extracted'
-        extracted_dir.mkdir(mode=0o700)
-        with tarfile.open(decrypted_tar, 'r:') as tar:
-            tar.extractall(path=extracted_dir)
-
-        files = list(extracted_dir.iterdir())
-        db_sql_gz = next((f for f in files if 'database.sql' in f.name), None)
-        public_files_tar = next((f for f in files if ('files.tgz' in f.name or 'files.tar' in f.name) and 'private' not in f.name), None)
-        private_files_tar = next((f for f in files if 'private-files' in f.name), None)
-        site_config_json = next((f for f in files if 'site_config' in f.name), None)
-
-        if not (db_sql_gz and public_files_tar and private_files_tar and site_config_json):
-            raise RuntimeError(f"Missing required backup components in {files}")
-
-        log(f"Backup components verified: DB={db_sql_gz.name}, Public={public_files_tar.name}, Private={private_files_tar.name}")
-
-        # Step 3: Setup isolated Docker network
-        log(f"Creating isolated Docker network {RESTORE_NET}...")
-        run_cmd(['docker', 'network', 'create', RESTORE_NET])
-
-        # Step 4: Launch isolated MariaDB
-        root_pass = secrets.token_hex(16)
-        restored_db_pass = secrets.token_hex(16)
-
-        log(f"Starting isolated MariaDB {RESTORE_DB}...")
-        env_file = temp_dir / 'mariadb.env'
-        env_file.write_text(f"MYSQL_ROOT_PASSWORD={root_pass}\nMARIADB_AUTO_UPGRADE=1\n", encoding='utf-8')
-        env_file.chmod(0o600)
-
-        run_cmd([
-            'docker', 'run', '-d',
-            '--name', RESTORE_DB,
-            '--network', RESTORE_NET,
-            '--env-file', str(env_file),
-            MARIADB_IMAGE,
-            '--character-set-server=utf8mb4',
-            '--collation-server=utf8mb4_unicode_ci'
-        ])
-        env_file.unlink()
-
-        # Step 5: Wait for MariaDB readiness using official healthcheck
-        log("Waiting for MariaDB to complete initialization and become healthy...")
-        ready = False
-        consecutive = 0
-        ping_script = f"""cat << 'EOF' > /tmp/.ping.cnf
-[client]
-user=root
-password={root_pass}
-protocol=socket
-EOF
-chmod 600 /tmp/.ping.cnf
-mariadb --defaults-file=/tmp/.ping.cnf -e "SELECT 1"
-rm -f /tmp/.ping.cnf
-"""
-        for attempt in range(60):
-            time.sleep(1)
-            hc = subprocess.run(['docker', 'exec', RESTORE_DB, 'healthcheck.sh', '--connect', '--innodb_initialized'],
-                                capture_output=True, text=True)
-            if hc.returncode == 0:
-                res = subprocess.run(['docker', 'exec', '-i', RESTORE_DB, 'sh'],
-                                     input=ping_script, capture_output=True, text=True)
-                if res.returncode == 0:
-                    consecutive += 1
-                    if consecutive >= 3:
-                        ready = True
-                        break
-                else:
-                    consecutive = 0
-            else:
-                consecutive = 0
-        if not ready:
-            raise RuntimeError("Restored MariaDB failed to initialize")
-
-        # Step 6: Create database and user
-        log(f"Initializing database {DB_NAME} and user {DB_USER}...")
-        init_sql = f"""
-        CREATE DATABASE IF NOT EXISTS `{DB_NAME}`;
-        GRANT ALL PRIVILEGES ON `{DB_NAME}`.* TO '{DB_USER}'@'%' IDENTIFIED BY '{restored_db_pass}';
-        GRANT ALL PRIVILEGES ON `{DB_NAME}`.* TO '{DB_USER}'@'localhost' IDENTIFIED BY '{restored_db_pass}';
-        GRANT ALL PRIVILEGES ON `{DB_NAME}`.* TO '{DB_USER}'@'127.0.0.1' IDENTIFIED BY '{restored_db_pass}';
-        FLUSH PRIVILEGES;
-        """
-        run_mariadb_sql(RESTORE_DB, 'root', root_pass, init_sql)
-
-        # Step 7: Restore Database SQL dump
-        log("Restoring database SQL dump into isolated MariaDB...")
-        load_cnf = f"""cat << 'EOF' > /tmp/.load.cnf
-[client]
-user=root
-password={root_pass}
-protocol=socket
-EOF
-chmod 600 /tmp/.load.cnf
-"""
-        run_cmd(['docker', 'exec', '-i', RESTORE_DB, 'sh'], input_str=load_cnf)
-        try:
-            with gzip.open(db_sql_gz, 'rb') as gz_in:
-                load_proc = subprocess.Popen(
-                    ['docker', 'exec', '-i', RESTORE_DB, 'mariadb', '--defaults-file=/tmp/.load.cnf', DB_NAME],
-                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE
-                )
-                _, err = load_proc.communicate(input=gz_in.read())
-                if load_proc.returncode != 0:
-                    raise RuntimeError(f"Database restore failed: {_redact(err.decode('utf-8'))}")
-        finally:
-            run_cmd(['docker', 'exec', RESTORE_DB, 'rm', '-f', '/tmp/.load.cnf'], check=False)
-        log("Database SQL dump restored successfully.")
-
-        # Step 8: Start isolated Redis
-        log(f"Starting isolated Redis {RESTORE_REDIS}...")
-        run_cmd([
-            'docker', 'run', '-d',
-            '--name', RESTORE_REDIS,
-            '--network', RESTORE_NET,
-            REDIS_IMAGE
-        ])
-
-        # Step 9: Create and populate isolated sites volume
-        log(f"Preparing isolated sites volume {RESTORE_SITES_VOL}...")
-        run_cmd(['docker', 'volume', 'create', RESTORE_SITES_VOL])
-
-        site_dir = temp_dir / 'site_payload' / SITE_NAME
-        site_dir.mkdir(parents=True, mode=0o700)
-
-        # Prepare site_config.json
-        orig_config = json.loads(site_config_json.read_text())
-        orig_config['db_host'] = RESTORE_DB
-        orig_config['db_name'] = DB_NAME
-        orig_config['db_password'] = restored_db_pass
-        orig_config['redis_cache'] = f"redis://{RESTORE_REDIS}:6379"
-        orig_config['redis_queue'] = f"redis://{RESTORE_REDIS}:6379"
-        orig_config['redis_socketio'] = f"redis://{RESTORE_REDIS}:6379"
-        orig_config['cc_synthetic_dev'] = 1
-
-        (site_dir / 'site_config.json').write_text(json.dumps(orig_config, indent=2))
-        (site_dir / 'site_config.json').chmod(0o600)
-
-        # Create logs directory required by frappe database logging
-        (site_dir / 'logs').mkdir(parents=True, mode=0o777)
-
-        # Extract files
-        public_dir = site_dir / 'public' / 'files'
-        public_dir.mkdir(parents=True, mode=0o755)
-        with tarfile.open(public_files_tar) as tar:
-            tar.extractall(path=public_dir)
-
-        private_dir = site_dir / 'private' / 'files'
-        private_dir.mkdir(parents=True, mode=0o700)
-        with tarfile.open(private_files_tar) as tar:
-            tar.extractall(path=private_dir)
-
-        # Step 10: Start isolated backend runner
-        log(f"Starting isolated backend runner {RESTORE_RUNNER}...")
-        run_cmd([
-            'docker', 'run', '-d',
-            '--name', RESTORE_RUNNER,
-            '--network', RESTORE_NET,
-            '-v', f"{RESTORE_SITES_VOL}:/home/frappe/frappe-bench/sites",
-            runner_image,
-            'tail', '-f', '/dev/null'
-        ])
-
-        # Copy site payload into runner volume
-        tar_stream = subprocess.Popen(
-            ['tar', '-C', str(temp_dir / 'site_payload'), '-cf', '-', SITE_NAME],
-            stdout=subprocess.PIPE
-        )
-        untar_proc = subprocess.Popen(
-            ['docker', 'exec', '-i', RESTORE_RUNNER, 'tar', '-C', '/home/frappe/frappe-bench/sites', '-xf', '-'],
-            stdin=tar_stream.stdout, stdout=subprocess.PIPE, stderr=subprocess.PIPE
-        )
-        tar_stream.stdout.close()
-        untar_proc.communicate()
-        if untar_proc.returncode != 0:
-            raise RuntimeError("Failed to copy site payload into isolated runner")
-
-        run_cmd(['docker', 'exec', '-u', '0', RESTORE_RUNNER, 'chown', '-R', '1000:0', f"/home/frappe/frappe-bench/sites/{SITE_NAME}"])
-        run_cmd(['docker', 'exec', '-u', '0', RESTORE_RUNNER, 'mkdir', '-p', f"/home/frappe/frappe-bench/sites/{SITE_NAME}/logs", "/home/frappe/logs"])
-        run_cmd(['docker', 'exec', '-u', '0', RESTORE_RUNNER, 'chown', '-R', '1000:0', "/home/frappe/logs"])
-        run_cmd(['docker', 'exec', '-u', '0', RESTORE_RUNNER, 'chmod', '-R', '777', f"/home/frappe/frappe-bench/sites/{SITE_NAME}/logs", "/home/frappe/logs"])
-
-        # Step 11: Execute integrity verifications inside runner via bench execute
-        log("Executing bench doctor inside isolated runner...")
-        doctor_out = run_cmd(['docker', 'exec', RESTORE_RUNNER, 'bench', '--site', SITE_NAME, 'doctor'])
-        log(f"Doctor output:\n{doctor_out}")
-
-        log("Executing dev_bootstrap check on restored database...")
-        bootstrap_raw = run_cmd(['docker', 'exec', RESTORE_RUNNER, 'bench', '--site', SITE_NAME, 'execute', 'centrochange_core.dev_bootstrap.setup'])
-        bootstrap_data = json.loads(bootstrap_raw.strip())
-        log(f"Dev bootstrap result: {bootstrap_data}")
-        if not bootstrap_data.get('synthetic_dev'):
-            raise RuntimeError("Restored database does not have synthetic_dev=true!")
-
-        log("Checking record counts on restored database...")
-        appt_count = int(run_cmd(['docker', 'exec', RESTORE_RUNNER, 'bench', '--site', SITE_NAME, 'execute', 'frappe.db.count', '--args', "['Patient Appointment']"]).strip())
-        patient_count = int(run_cmd(['docker', 'exec', RESTORE_RUNNER, 'bench', '--site', SITE_NAME, 'execute', 'frappe.db.count', '--args', "['Patient']"]).strip())
-        practitioner_count = int(run_cmd(['docker', 'exec', RESTORE_RUNNER, 'bench', '--site', SITE_NAME, 'execute', 'frappe.db.count', '--args', "['Healthcare Practitioner']"]).strip())
-        has_uat_manager = bool(run_cmd(['docker', 'exec', RESTORE_RUNNER, 'bench', '--site', SITE_NAME, 'execute', 'frappe.db.exists', '--args', "['User', 'cc-http-uat0000001-m@example.invalid']"]).strip())
-        has_uat_prof_a = bool(run_cmd(['docker', 'exec', RESTORE_RUNNER, 'bench', '--site', SITE_NAME, 'execute', 'frappe.db.exists', '--args', "['User', 'cc-http-uat0000001-a@example.invalid']"]).strip())
-        has_uat_sec = bool(run_cmd(['docker', 'exec', RESTORE_RUNNER, 'bench', '--site', SITE_NAME, 'execute', 'frappe.db.exists', '--args', "['User', 'cc-http-uat0000001-s@example.invalid']"]).strip())
-
-        check_data = {
-            'synthetic_dev': bootstrap_data.get('synthetic_dev'),
-            'appointment_count': appt_count,
-            'patient_count': patient_count,
-            'practitioner_count': practitioner_count,
-            'has_uat_manager': has_uat_manager,
-            'has_uat_prof_a': has_uat_prof_a,
-            'has_uat_sec': has_uat_sec,
-        }
-        log(f"Restored Data Check: {check_data}")
-
-        if check_data['appointment_count'] != 17:
-            raise RuntimeError(f"Unexpected appointment count in restored database: {check_data['appointment_count']} (expected 17)")
-        if check_data['patient_count'] != 12:
-            raise RuntimeError(f"Unexpected patient count in restored database: {check_data['patient_count']} (expected 12)")
-        if check_data['practitioner_count'] != 2:
-            raise RuntimeError(f"Unexpected practitioner count in restored database: {check_data['practitioner_count']} (expected 2)")
-        if not check_data['has_uat_manager'] or not check_data['has_uat_prof_a'] or not check_data['has_uat_sec']:
-            raise RuntimeError("Restored database missing canonical UAT users!")
-
-        report = {
-            'status': 'PASS_RESTORE_VERIFIED',
-            'backup_file': encrypted_path.name,
-            'checks': check_data,
-            'isolated_network': RESTORE_NET,
-            'isolated_runner': RESTORE_RUNNER,
-        }
-        log(f"Isolated Restore Verification SUCCESS: {report['status']}")
-        return report
-
+        cid = command([*args, *options[0], image, *options[1]]).decode().strip()
+        if not re.fullmatch(r"[a-f0-9]{64}", cid):
+            raise RuntimeError("Docker returned an invalid container ID")
+        inspection = json.loads(command(["docker", "inspect", cid]))[0]
+        if (inspection["Image"] != image or inspection["HostConfig"]["NetworkMode"] != network
+                or inspection["Config"]["Labels"].get(LABEL) != nonce
+                or any(m["Type"] != "tmpfs" for m in inspection["Mounts"])):
+            raise RuntimeError("Unexpected container ownership, storage, or network")
+        command(["docker", "start", cid])
+        yield cid
     finally:
-        cleanup()
-        shutil.rmtree(temp_dir, ignore_errors=True)
+        owned = command(["docker", "ps", "-aq", "--no-trunc", "--filter", f"label={LABEL}={nonce}"]).split()
+        for item in owned:
+            cid = item.decode()
+            owner = json.loads(command(["docker", "inspect", cid]))[0]
+            if owner["Name"] != "/" + name or owner["Config"]["Labels"].get(LABEL) != nonce:
+                raise RuntimeError("Unexpected restore resource identity during cleanup")
+            command(["docker", "rm", "-fv", cid])
 
 
-if __name__ == '__main__':
-    parser = argparse.ArgumentParser(description="Isolated restore rehearsal verification")
-    parser.add_argument('--encrypted', required=True, help="Path to backup.tar.gpg")
-    parser.add_argument('--key', required=True, help="Path to decryption key")
-    parser.add_argument('--inventory', required=True, help="Path to inventory.json")
-    parser.add_argument('--runner-image', default=DEFAULT_RUNNER_IMAGE, help="Runner image")
+@contextmanager
+def restore_site(files, image, namespace):
+    with disconnected(image, {SITES: 64, "/home/frappe/frappe-bench/logs": 8, "/tmp": 64},
+                      (["--read-only", "--entrypoint", "sleep"], ["infinity"]), memory=512, namespace=namespace) as cid:
+        for name in ("site-tree.tar", "site-manifest.json"):
+            with files[name].open("rb") as stream:
+                # The outer bundle and each inner path were verified before this copy.
+                result = subprocess.run(["docker", "exec", "-i", "-u", "0", cid, "sh", "-c",
+                                         'umask 077; cat > "$1"', "restore", f"/tmp/{name}"],
+                                        stdin=stream, stdout=subprocess.DEVNULL,
+                                        stderr=subprocess.DEVNULL, timeout=60)
+                if result.returncode:
+                    raise RuntimeError("Copy into isolated Site failed")
+        script = ("import sys,json; scope={'__name__':'site_checkpoint'}; exec(sys.stdin.read(),scope); "
+                  f"print(json.dumps(scope['extract_verified']('/tmp/site-tree.tar',"
+                  f"scope['load_manifest']('/tmp/site-manifest.json'),'{SITES}')))")
+        out = command(["docker", "exec", "-i", "-u", "0", cid, "python3", "-c", script],
+                      data=(HERE / "premium_site_checkpoint.py").read_bytes())
+        yield cid, json.loads(out)
+
+
+def dump_evidence(sql):
+    if b"-- Partial Backup of Frappe Site" in sql[:4096]:
+        raise ValueError("Partial database checkpoint")
+    tables = re.findall(rb"^CREATE TABLE `([^`\r\n]+)`", sql, re.M)
+    inserts = [line for line in sql.split(b"\n") if line.startswith(b"INSERT INTO ")]
+    if not tables or len(tables) != len(set(tables)) or not inserts:
+        raise ValueError("Missing or ambiguous database evidence")
+    # Byte-for-byte payload comparison covers NULLs, binary values, IDs and amounts.
+    rows = sorted(hashlib.sha256(line).digest() for line in inserts)
+    definitions = re.findall(rb"^CREATE TABLE `[^\n]+?\n.*?^\) [^\n]*;", sql, re.M | re.S)
+    if len(definitions) != len(tables):
+        raise ValueError("Incomplete table definition evidence")
+    executable = hashlib.sha256()
+    for line in sql.split(b"\n"):
+        if line.strip() and not line.startswith(b"-- "):
+            executable.update(line + b"\n")
+    return set(tables), sorted(hashlib.sha256(d).digest() for d in definitions), rows, executable.digest()
+
+
+@contextmanager
+def restore_db(files, image):
+    dump = next(path for name, path in files.items() if "database" in name)
+    with gzip.open(dump, "rb") as stream:
+        sql = stream.read(64 * MIB + 1)
+    if len(sql) > 64 * MIB:
+        raise ValueError("Expanded database exceeds rehearsal memory budget")
+    original = dump_evidence(sql)
+    opts = ["-e", "MARIADB_RANDOM_ROOT_PASSWORD=yes", "-e", "MARIADB_ROOT_HOST=localhost",
+            "-e", "MARIADB_DATABASE=rehearsal", "-e", "MARIADB_USER=restore_user"]
+    password = secrets.token_hex(24)
+    db_args = ["--bind-address=127.0.0.1", "--event-scheduler=OFF", "--skip-log-bin", "--local-infile=0",
+               "--innodb-buffer-pool-size=96M", "--innodb-log-file-size=48M",
+               "--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    # Docker reads the fresh rehearsal password from a private file, never argv.
+    with tempfile.NamedTemporaryFile(dir="/dev/shm") as env:
+        env.write(f"MARIADB_PASSWORD={password}\n".encode())
+        env.flush()
+        with _database(image, [*opts, "--env-file", env.name], db_args, original, sql, password) as result:
+            yield result
+
+
+@contextmanager
+def _database(image, opts, db_args, original, sql, password):
+    with disconnected(image, {"/var/lib/mysql": 768, "/run/mysqld": 8, "/tmp": 64},
+                      (opts, db_args)) as cid:
+        for _ in range(90):
+            probe = subprocess.run(["docker", "exec", cid, "sh", "-ec",
+                                    'test "$(cat /proc/1/comm)" = mariadbd && '
+                                    'exec healthcheck.sh --connect --innodb_initialized'],
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+            if probe.returncode == 0:
+                break
+            time.sleep(1)
+        else:
+            raise RuntimeError("Isolated MariaDB readiness timed out")
+        db_exec = ["docker", "exec", "-i", cid, "sh", "-ec",
+                   'export MYSQL_PWD="$MARIADB_PASSWORD"; exec "$@"', "restore"]
+        client = [*db_exec, "mariadb", "--protocol=socket", "--binary-mode", "--sandbox", "--batch",
+                  "--skip-reconnect", "--local-infile=0", "-urestore_user", "rehearsal"]
+        command(client, data=sql, timeout=300)
+        exported = command([*db_exec, "mariadb-dump", "--protocol=socket", "-urestore_user",
+                            "--single-transaction", "--quick", "--lock-tables=false", "rehearsal"], timeout=180)
+        restored = dump_evidence(exported)
+        for label, expected, actual in zip(("table names", "table definitions", "inserted data", "SQL statements"), original, restored):
+            if actual != expected:
+                raise RuntimeError(f"Restored {label} differ from checkpoint")
+        yield cid, password, {"tables": len(original[0]), "insert_statements": len(original[2])}
+
+
+def smoke_frappe(cid, password):
+    # This file exists only in isolated tmpfs. Site parity was checked before the overlay.
+    program = '''import json,sys,importlib,os
+from pathlib import Path
+import frappe
+site = "centrochange.local"
+sites = "/home/frappe/frappe-bench/sites"
+config = Path(sites) / site / "site_config.json"
+settings = json.loads(config.read_bytes())
+settings.update(db_host="127.0.0.1", db_port=3306, db_socket=None, db_name="rehearsal",
+                db_user="restore_user", db_password=sys.stdin.read(), pause_scheduler=1,
+                mute_emails=1, disable_scheduler=1,
+                redis_cache="redis://127.0.0.1:6379", redis_queue="redis://127.0.0.1:6379",
+                redis_socketio="redis://127.0.0.1:6379")
+config.write_text(json.dumps(settings))
+os.chdir(sites)
+frappe.init(site, sites_path=sites)
+frappe.connect(set_admin_as_user=False)
+frappe.db.sql("SET TRANSACTION READ ONLY")
+apps = set(frappe.get_installed_apps())
+required = {"frappe", "erpnext", "healthcare", "centrochange_core", "builder"}
+if not required.issubset(apps):
+    raise RuntimeError("Missing installed application")
+for app in apps:
+    importlib.import_module(app)
+frappe.db.sql("SELECT name FROM `tabDocType` WHERE name='Patient Appointment' LIMIT 1")[0]
+frappe.db.rollback()
+print("FRAPPE_RESTORED_SITE_OK")
+'''
+    out = command(["docker", "exec", "-i", cid, "/home/frappe/frappe-bench/env/bin/python", "-c", program],
+                  data=password.encode())
+    if out.strip() != b"FRAPPE_RESTORED_SITE_OK":
+        raise RuntimeError("Restored Frappe application smoke failed")
+
+
+def rehearse(inventory, key, backend_image, database_image):
+    report = json.loads(inventory.read_bytes())
+    current_db = command(["docker", "inspect", "--format", "{{.Image}}", "cc156-clean-uat-db"]).decode().strip()
+    if current_db != database_image:
+        raise ValueError("Database image differs from the active UAT service")
+    if report["image_id"] != backend_image:
+        raise ValueError("Backend image differs from checkpoint")
+    if command(["stat", "-f", "-c", "%T", "/dev/shm"]).strip() != b"tmpfs":
+        raise RuntimeError("Checkpoint working space must be tmpfs")
+    if (sum(x["size"] for x in report["components"]) > 32 * MIB
+            or shutil.disk_usage("/dev/shm").free < 128 * MIB
+            or int(re.search(r"^MemAvailable:\s+(\d+)", Path("/proc/meminfo").read_text(), re.M)[1]) < 3 * 1024**2):
+        raise RuntimeError("Insufficient rehearsal capacity or unsupported checkpoint size")
+    with open_encrypted(inventory.with_name("backup.tar.gpg"), key, inventory, temp_root="/dev/shm") as (files, verified):
+        redis = command(["docker", "inspect", "--format", "{{.Image}}", "cc156-clean-uat-redis-c"]).decode().strip()
+        with restore_db(files, database_image) as (namespace, password, database):
+            with disconnected(redis, {"/data": 16, "/tmp": 8}, ([], ["redis-server", "--bind", "127.0.0.1",
+                              "--save", "", "--appendonly", "no"]), memory=96, namespace=namespace):
+                with restore_site(files, backend_image, namespace) as (cid, site):
+                    smoke_frappe(cid, password)
+    return {"status": "PASS_RESTORED_FRAPPE_READ_AND_PARITY", **verified, **site, **database}
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--inventory", required=True, type=Path)
+    parser.add_argument("--key", required=True, type=Path)
+    parser.add_argument("--backend-image", required=True)
+    parser.add_argument("--database-image", required=True)
     args = parser.parse_args()
-
-    res = verify_isolated_restore(args.encrypted, args.key, args.inventory, args.runner_image)
-    print(json.dumps(res, indent=2))
+    def interrupted(*unused):
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, interrupted)
+    try:
+        print(json.dumps(rehearse(args.inventory, args.key, args.backend_image, args.database_image)))
+    except (ValueError, KeyError, OSError, RuntimeError, subprocess.SubprocessError) as error:
+        # Only the controlled messages are safe for the operator.
+        print(str(error) if type(error) is RuntimeError else type(error).__name__, file=sys.stderr)
+        sys.exit(1)
