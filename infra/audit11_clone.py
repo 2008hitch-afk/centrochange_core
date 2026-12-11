@@ -203,6 +203,26 @@ try:
 
     http_checks = run_http_acceptance()
     print("AUDIT11_HTTP_ISOLATED_PASS", json.dumps({"status": "PASS", "checks": http_checks}), flush=True)
+    # A previous 404 can cache a negative redirect before the new hook is installed.
+    # Exercise invalidation on this disposable site before checking the alias.
+    cache_script = (
+        "import frappe; frappe.init(site='centrochange.local'); frappe.connect(); "
+        "frappe.cache.hset('website_redirects', 'primo-incontro', False)"
+    )
+    clone.run_cmd(["docker", "exec", "-w", "/home/frappe/frappe-bench", clone.BACKEND_CONTAINER,
+                   "env/bin/python", "-c", cache_script])
+    alias_url = f"http://127.0.0.1:{clone.PORT}/primo-incontro"
+    try:
+        urllib.request.urlopen(urllib.request.Request(alias_url, headers={"Host": "centrochange.local"}), timeout=20)
+        raise AssertionError("Expected cached negative redirect to suppress the alias")
+    except urllib.error.HTTPError as error:
+        assert error.code == 404, f"Expected cached negative redirect 404, got {error.code}"
+    clear_script = (
+        "import frappe; frappe.init(site='centrochange.local'); frappe.connect(); "
+        "from frappe.website.utils import clear_cache; clear_cache('primo-incontro')"
+    )
+    clone.run_cmd(["docker", "exec", "-w", "/home/frappe/frappe-bench", clone.BACKEND_CONTAINER,
+                   "env/bin/python", "-c", clear_script])
     subprocess.run(
         [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", "test_public_booking_url_runtime.py", "-v"],
         cwd=root,
