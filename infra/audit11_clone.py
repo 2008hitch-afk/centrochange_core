@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import time
 import urllib.error
 import urllib.parse
@@ -202,5 +203,11 @@ try:
 
     http_checks = run_http_acceptance()
     print("AUDIT11_HTTP_ISOLATED_PASS", json.dumps({"status": "PASS", "checks": http_checks}), flush=True)
+    subprocess.run(
+        [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", "test_public_booking_url_runtime.py", "-v"],
+        cwd=root,
+        env={**os.environ, "CC_TEST_BASE_URL": f"http://127.0.0.1:{clone.PORT}", "CC_TEST_HOST": "centrochange.local"},
+        check=True,
+    )
 finally:
     clone.cleanup()

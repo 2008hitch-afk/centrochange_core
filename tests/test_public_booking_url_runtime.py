@@ -5,7 +5,7 @@ import ast
 import unittest
 from pathlib import Path
 from urllib.error import HTTPError
-from urllib.request import HTTPRedirectHandler, build_opener
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -30,8 +30,9 @@ class PublicBookingUrlConfigurationTest(unittest.TestCase):
 class PublicBookingUrlRuntimeTest(unittest.TestCase):
     def request(self, path):
         url = os.environ["CC_TEST_BASE_URL"].rstrip("/") + path
+        headers = {"Host": os.environ["CC_TEST_HOST"]} if os.environ.get("CC_TEST_HOST") else {}
         try:
-            return build_opener(NoRedirect).open(url, timeout=15)
+            return build_opener(NoRedirect).open(Request(url, headers=headers), timeout=15)
         except HTTPError as response:
             return response
 

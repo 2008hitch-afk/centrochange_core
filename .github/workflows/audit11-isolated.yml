@@ -17,7 +17,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   isolated-audit11:
-    if: github.event.pull_request.number == 202 && github.event.pull_request.head.repo.full_name == github.repository
+    if: contains(fromJSON('[202, 209]'), github.event.pull_request.number) && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:

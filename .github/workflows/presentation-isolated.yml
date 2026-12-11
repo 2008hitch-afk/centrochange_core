@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - feature/client-presentation-dataset-20261107
+      - consolidation/issue-207
 
 permissions:
   contents: read
