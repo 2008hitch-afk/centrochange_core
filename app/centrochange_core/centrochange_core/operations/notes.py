@@ -26,7 +26,10 @@ def require_context(patient,center):
 
 def require_private(doc,user=None):
 	user=user or frappe.session.user
-	if not enabled(user) or 'CC Professional' not in roles(user) or doc.practitioner!=practitioner_for(user) or doc.center not in centers(user):
+	if (not enabled(user) or 'CC Professional' not in roles(user)
+			or getattr(doc, 'authored_by', None) != user
+			or not doc.practitioner or doc.practitioner != practitioner_for(user)
+			or doc.center not in centers(user)):
 		frappe.throw('Non hai accesso alle note professionali riservate.',frappe.PermissionError)
 	if not current_rows('CC Patient Assignment',{'patient':doc.patient,'center':doc.center,'practitioner':doc.practitioner,'active':1},pluck='name'):
 		frappe.throw('Il paziente non è assegnato per questa nota riservata.',frappe.PermissionError)
@@ -74,9 +77,13 @@ def add_note(patient,center,content,private=0,corrects=None):
 
 def note_query(doctype,user=None):
 	if doctype=='CC Private Note':
+		user = user or frappe.session.user
 		if not enabled(user) or 'CC Professional' not in roles(user):
 			return '1=0'
-		filters={'practitioner':practitioner_for(user) or '', 'center':['in',centers(user) or ['']],
+		practitioner = practitioner_for(user)
+		if not practitioner:
+			return '1=0'
+		filters={'authored_by':user, 'practitioner':practitioner, 'center':['in',centers(user) or ['']],
 			'patient':['in',patient_names(user) or ['']]}
 	else:
 		if is_manager(user):

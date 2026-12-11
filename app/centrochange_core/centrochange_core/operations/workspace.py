@@ -149,7 +149,7 @@ def patient_history(patient, center, page=None, page_length=50):
     # A non-clinical principal never asks native list APIs for a private table.
     private = []
     if 'CC Professional' in roles():
-        private = frappe.get_list('CC Private Note', filters={'patient': patient, 'center': center},
+        private = frappe.get_list('CC Private Note', filters={'patient': patient, 'center': center, 'authored_by': frappe.session.user},
             fields=['name', 'content', 'authored_by', 'creation', 'corrects'], order_by='creation desc', page_length=100)
     from centrochange_core.operations.packages import balance, _balance
     packages = []

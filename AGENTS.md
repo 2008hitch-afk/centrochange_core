@@ -41,7 +41,7 @@ Riutilizzare le 40 capability storiche come evidenza e regression basis, senza r
 
 ## Evidenze e gate
 
-PR: Issue collegata, versione/SHA, ambiente, file cambiati, comandi, test automatici e manuali pertinenti, esito PASS/PARTIAL/FAIL, rischi/unknown, evidenza sintetica senza dati sensibili. Indicare distintamente prova statica, mock/sintetico, clone, runtime live, CI, review, accettazione Owner, merge e deploy. Non promuovere automaticamente uno stato all'altro. Review realmente indipendente e attribuibile; validatore Factory strutturale non autentica approvazioni o prove. Per rilascio, backup/restore, rollback, identità ambiente e controlli pertinenti nel gate autorizzato.
+PR: Issue collegata, versione/SHA, ambiente, file cambiati, comandi, test automatici e manuali pertinenti, esito PASS/PARTIAL/FAIL, rischi/unknown, evidenza sintetica senza dati sensibili. Indicare distintamente prova statica, mock/sintetico, clone, runtime live, CI, review, accettazione Owner, merge e deploy. Non promuovere automaticamente uno stato all'altro. Per il gate di review applicare la [decisione locale su indipendenza, attribuzione ed evidenze](docs/DECISIONS.md#gestione-e-qualità). Il validatore Factory controlla la struttura delle attestazioni. Per rilascio, backup/restore, rollback, identità ambiente e controlli pertinenti nel gate autorizzato.
 
 ## Knowledge base
 

@@ -57,7 +57,11 @@ Fonti: TD-007, TD-026, TD-032, CC-CAP-041..050; [PR #203](https://github.com/200
 
 ## Gestione e qualità
 
-Metodo EMPV [SOP v1.1](../SOP-v1.1.md) e [AGENTS.md](../AGENTS.md). CI, review, UAT Owner, merge, runtime installato e produzione sono gate distinti. Upgrade e DR globale non si dichiarano validati senza prove riproducibili specifiche; backup nativo con file e verifica. Le capability di analytics clinico e sito Builder/asset non riproducibili restano fuori dalla superficie corrente fino a requisito e validazione.
+Nel progetto Centro Change, la review tecnica prevista dal metodo EMPV può essere svolta da un agente AI distinto da chi ha implementato la candidata. Il reviewer esamina la revisione esatta, riusa le prove ancora applicabili e completa le verifiche mancanti. Registra nella PR la propria identità di agente, l’indipendenza dall’implementazione, lo SHA, il perimetro, le evidenze, i rilievi, i limiti e l’esito. Una review AI completa, attribuibile e verificabile con esito positivo soddisfa il gate tecnico anche se viene pubblicata come commento tramite l’account di coordinamento.
+
+L’Owner autorizza separatamente merge e rilascio nel perimetro indicato e mantiene la decisione sull’accettazione funzionale finale. Le evidenze CI, la review, la versione installata e gli smoke UAT si registrano per la revisione a cui si riferiscono. [SOP v1.1](../SOP-v1.1.md) · [Regole per gli agenti](../AGENTS.md).
+
+Upgrade e DR globale non si dichiarano validati senza prove riproducibili specifiche; backup nativo con file e verifica. Le capability di analytics clinico e sito Builder/asset non riproducibili restano fuori dalla superficie corrente fino a requisito e validazione.
 
 ## Manutenzione
 

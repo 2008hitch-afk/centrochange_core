@@ -21,6 +21,13 @@ def checks(fixture):
 	assert frappe.get_doc('CC Private Note',private).as_dict()['content']=='SYNTHETIC PRIVATE SECRET BODY'
 	assert frappe.get_list('CC Private Note',pluck='name')==[private]
 	result.append('own private note direct serialization and list allowed')
+	# Exercise the private-note policy with metadata only, on the synthetic Site.
+	metadata = frappe._dict(practitioner=prac1, patient=patient, center=center, authored_by=pro1)
+	assert notes.private_permission(metadata, user=pro1, ptype='read')
+	for other_author in (pro2, None, ''):
+		metadata.authored_by = other_author
+		assert not notes.private_permission(metadata, user=pro1, ptype='read')
+	result.append('private note permission requires recorded author and clinical context')
 	frappe.set_user(pro2)
 	try:
 		frappe.get_doc('CC Private Note',private).check_permission('read')
