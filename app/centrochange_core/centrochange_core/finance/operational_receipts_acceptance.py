@@ -71,6 +71,10 @@ def run():
         from centrochange_core.finance.guards import patient_context
         patient_context(patient, center, True)
         assert not frappe.has_permission('Patient Appointment', 'read', appointment)
+        protected_counts = {doctype: frappe.db.count(doctype) for doctype in
+            ('CC Operational Receipt', 'CC Settlement', 'CC Audit Event')}
+        protected_state = frappe.db.get_value('Patient Appointment', appointment,
+            ['cc_paid', 'cc_settlement_revision'], as_dict=True)
         for action in (
             lambda: receipts.record(**{**payload, 'request_key': 'cc156-denied-session'}),
             lambda: receipts.reverse(patient, center, result['name'], 'Unauthorized session', 'cc156-denied-session-reverse'),
@@ -80,6 +84,9 @@ def run():
                 raise AssertionError('Receipt mutation allowed without session read permission')
             except frappe.PermissionError:
                 pass
+        assert protected_counts == {doctype: frappe.db.count(doctype) for doctype in protected_counts}
+        assert protected_state == frappe.db.get_value('Patient Appointment', appointment,
+            ['cc_paid', 'cc_settlement_revision'], as_dict=True)
         frappe.set_user(manager)
         try:
             receipts.record(**{**payload,'request_key':'cc156-draft','allocations':[{'appointment':draft_appointment,'amount':1}]})

@@ -74,6 +74,18 @@ class ReceiptHistoryPermissions(unittest.TestCase):
             self.module.record('P', 'C', '2026-01-01', 'Cash', 'Reason', 'record-key',
                                [{'appointment': 'denied', 'amount': 1}])
 
+    def test_record_denies_mixed_access_before_any_write(self):
+        frappe = self.module.frappe
+        frappe.session = types.SimpleNamespace(user='finance-user')
+        frappe.utils = types.SimpleNamespace(getdate=lambda value=None: value or '2026-01-02')
+        frappe.db.get_value = lambda doctype, *a, **k: 1 if doctype == 'Mode of Payment' else None
+        frappe.get_doc = lambda *a, **k: self.fail('loaded or wrote a document before checking all sessions')
+        self.module.serialize = json.dumps
+        self.module.allocated = lambda *a: {}
+        with self.assertRaises(PermissionError):
+            self.module.record('P', 'C', '2026-01-01', 'Cash', 'Reason', 'mixed-key', [
+                {'appointment': 'allowed', 'amount': 1}, {'appointment': 'denied', 'amount': 1}])
+
     def test_reverse_denies_session_without_read_permission(self):
         frappe = self.module.frappe
         frappe.session = types.SimpleNamespace(user='finance-user')
