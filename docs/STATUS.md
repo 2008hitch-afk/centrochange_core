@@ -30,7 +30,7 @@ La lista delle PR aperte deve essere letta senza il limite predefinito delle que
 
 ## Copertura funzionale
 
-La colonna `Stato_consolidamento` del [CSV dei 110 requisiti](qa/FUNCTIONAL-COVERAGE-DETAIL.csv) conta 0 VERIFIED, 49 IMPLEMENTED_NOT_VERIFIED, 48 PARTIAL, 1 BLOCKED, 11 OUT_OF_SCOPE e 1 UNKNOWN. Sei requisiti dentro PARTIAL hanno superato la prova sul clone e attendono il gate di accettazione delle interfacce. Nessun requisito è stato accertato come MISSING. Per il contratto commercialista è bloccata la consegna del flusso completo.
+La colonna `Stato_consolidamento` del [CSV dei 110 requisiti](qa/FUNCTIONAL-COVERAGE-DETAIL.csv) conta 0 VERIFIED, 48 IMPLEMENTED_NOT_VERIFIED, 49 PARTIAL, 1 BLOCKED, 11 OUT_OF_SCOPE e 1 UNKNOWN. Sei requisiti dentro PARTIAL hanno superato la prova sul clone e attendono il gate di accettazione delle interfacce. Nessun requisito è stato accertato come MISSING. Per il contratto commercialista è bloccata la consegna del flusso completo.
 
 La colonna storica `Stato` conserva i seguenti esiti per il perimetro originariamente provato.
 

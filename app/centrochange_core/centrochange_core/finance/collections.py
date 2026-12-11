@@ -160,21 +160,10 @@ def _notice(patient,center,reason):
     return {'blocked':False,'notice':None}
 
 
-@atomic
 def catch_up():
+    """Keep the historical job and its logs without scanning balances or taking the finance lock."""
     require_synthetic()
-    from centrochange_core.operations.install import AUTOMATION_USER
-    previous=frappe.session.user
-    try:
-        frappe.set_user(AUTOMATION_USER); lock()
-        rows=current_rows('Patient Appointment',{'cc_economic_state':'Due'},fields=['patient','cc_center'])
-        count=0
-        for patient,center in sorted({(r.patient,r.cc_center) for r in rows}):
-            notice=_notice(patient,center,'Scheduled payment-rule catch-up')
-            count+=int(bool(notice.get('notice')) and not notice.get('replay',False))
-        return {'notices':count}
-    finally:
-        frappe.set_user(previous)
+    return {'notices': 0}
 
 
 def names(doctype,user=None):

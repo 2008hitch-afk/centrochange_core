@@ -47,6 +47,14 @@ def run():
         initial_history = len(receipts.history(patient,center))
         initial = collections.position(patient, center)
         assert initial['blocked'] is False
+        notice_filter = {'patient': patient, 'center': center}
+        notice_count = frappe.db.count('CC Payment Notice', notice_filter)
+        email_count = frappe.db.count('Email Queue')
+        for _ in range(2):
+            assert collections.refresh(patient, center, 'Synthetic overdue balance check') == {'blocked': False, 'notice': None}
+            assert collections.catch_up() == {'notices': 0}
+        assert frappe.db.count('CC Payment Notice', notice_filter) == notice_count
+        assert frappe.db.count('Email Queue') == email_count
         debt = next(d for d in initial['debts'] if d['name'] == appointment)
         before = float(debt['amount'])
         partial = round(before / 2, 2)

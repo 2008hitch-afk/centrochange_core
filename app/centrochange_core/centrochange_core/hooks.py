@@ -116,6 +116,7 @@ for dt,query in [('Bank Transaction','bank_transaction_query'),('Bank Account','
 for dt,query in [('CC Payment Agreement','agreement_query'),('CC Payment Override','override_query'),('CC Payment Notice','notice_query')]:
     permission_query_conditions[dt]='centrochange_core.finance.collections.'+query
     has_permission[dt]='centrochange_core.finance.collections.permission'
+# Frappe deletes this job's log history on migration if the registered method disappears.
 scheduler_events['cron']['*/5 * * * *'].append('centrochange_core.finance.collections.catch_up')
 
 permission_query_conditions['CC Incoming Invoice']='centrochange_core.finance.incoming.query'

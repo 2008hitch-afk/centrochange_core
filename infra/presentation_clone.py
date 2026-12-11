@@ -36,6 +36,25 @@ def switch_backend(image):
     bench("clear-cache")
 
 
+def seed_scheduler_log():
+    method = "centrochange_core.finance.collections.catch_up"
+    job = json.loads(bench("execute", "frappe.client.get_value", "--kwargs", json.dumps({
+        "doctype": "Scheduled Job Type", "filters": {"method": method}, "fieldname": "name",
+    })))
+    entry = {"doctype": "Scheduled Job Log", "scheduled_job_type": job["name"],
+             "status": "Complete", "details": "Synthetic migration history check"}
+    saved = json.loads(bench("execute", "frappe.client.insert", "--kwargs", json.dumps({"doc": entry})))
+    return {field: saved[field] for field in ("name", "scheduled_job_type", "status", "details")}
+
+
+def check_scheduler_log(expected):
+    row = json.loads(bench("execute", "frappe.client.get_value", "--kwargs", json.dumps({
+        "doctype": "Scheduled Job Log", "filters": {"name": expected["name"]}, "fieldname": list(expected),
+    })))
+    if row != expected:
+        raise RuntimeError("Historical scheduler log changed during the release rehearsal")
+
+
 def business_state():
     probe = """import hashlib,json,frappe
 from pathlib import Path
@@ -87,8 +106,10 @@ try:
     print(bench("execute", "centrochange_core.uat.presentation_acceptance.prepare"))
     # Prepare the Site with the previous version, migrate it with the candidate,
     # then perform the existing acceptance writes after the switch.
+    scheduler_log = seed_scheduler_log()
     switch_backend(candidate)
     bench("migrate")
+    check_scheduler_log(scheduler_log)
     clone.start_http(candidate, [], [], required=True)
     print(bench("execute", "centrochange_core.uat.presentation_acceptance.run"))
     print(bench("execute", "centrochange_core.uat.presentation_seed.inspect"))
@@ -106,6 +127,7 @@ try:
     if expected[0]["Patient"] < 19 or expected[0]["Patient Appointment"] < 35 or expected[0]["CC Operational Receipt"] < 10:
         raise RuntimeError("Missing post-migration synthetic business data")
     switch_backend(previous)
+    check_scheduler_log(scheduler_log)
     clone.start_http(previous, [], [], required=True)
     if business_state() != expected:
         raise RuntimeError("Post-migration business records or file changed on application rollback")
