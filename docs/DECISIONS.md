@@ -8,6 +8,8 @@ Questo documento contiene il contratto attuale, non un registro cronologico. Le 
 - Backend e dati nativi autorevoli. Native-first per semantica, sicurezza e upgrade; estensioni ufficiali e custom solo dove necessario; nessuna patch upstream, nessun secondo master o database parallelo.
 - Stack DEV dedicato, immagini e app pinned, rete/volumi privati, bootstrap/migrate/build riproducibili, secret fuori Git. Preview e clone isolati secondo mandato; nessun laboratorio permanente aggiuntivo. Backup cifrato, restore verificato e rollback per ogni rilascio pertinente. Nessun dato reale nei test.
 
+- La ricerca resta nelle viste Pazienti, Professionisti, Servizi e nel selettore prenotazione. La topbar resta priva di ricerca globale. La timeline della seduta si apre nel drawer corrente e al ritorno ripristina focus e scorrimento. I form di assegnazione usano un solo combobox per cercare e selezionare. [Ricerca locale](https://github.com/2008hitch-afk/centrochange_core/issues/170#issuecomment-6375725258), [timeline](https://github.com/2008hitch-afk/centrochange_core/issues/167#issuecomment-6375636209), [selezione](https://github.com/2008hitch-afk/centrochange_core/issues/167#issuecomment-6375680438).
+
 Fonti: TD-001–005, TD-018, TD-033, TD-036; HC-0005 DECISION-060, 062, 063; [decisione UI unica](https://github.com/2008hitch-afk/centrochange_core/issues/167#issuecomment-6372823297).
 
 ## Account, ruoli e anagrafiche
