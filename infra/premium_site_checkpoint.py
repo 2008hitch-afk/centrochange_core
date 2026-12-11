@@ -5,6 +5,7 @@ The manifest belongs *inside* the encrypted checkpoint. Never print its paths or
 file contents in command output: private/files and private/uat are sensitive.
 """
 import hashlib
+from collections import Counter
 import gzip
 import json
 import os
@@ -206,6 +207,13 @@ def load_manifest(path):
 def verify_bundle(archive, expected_components=None, *, temp_root=None):
     """Verify a decrypted outer checkpoint before any restore command runs."""
     files = {}
+    expected_sizes = None
+    if expected_components is not None:
+        if (len(expected_components) != 6 or any(
+                not isinstance(item.get("size"), int) or isinstance(item.get("size"), bool)
+                or item["size"] < 0 for item in expected_components)):
+            raise ValueError("Invalid checkpoint component size inventory")
+        expected_sizes = Counter(item["size"] for item in expected_components)
     with tempfile.TemporaryDirectory(prefix="cc148-verify-", dir=temp_root) as temporary:
         os.chmod(temporary, 0o700)
         with tarfile.open(archive, "r:") as source:
@@ -213,8 +221,12 @@ def verify_bundle(archive, expected_components=None, *, temp_root=None):
                 name = member.name
                 if (name != Path(name).name or name in ("", ".", "..") or
                         "\\" in name or any(ord(c) < 32 for c in name) or
-                        name in files or not member.isfile()):
+                        name in files or not member.isfile() or len(files) >= 6):
                     raise ValueError("Unsafe outer checkpoint archive")
+                if expected_sizes is not None:
+                    if not expected_sizes[member.size]:
+                        raise ValueError("Checkpoint component size mismatch")
+                    expected_sizes[member.size] -= 1
                 target = Path(temporary) / name
                 data = source.extractfile(member)
                 if data is None:

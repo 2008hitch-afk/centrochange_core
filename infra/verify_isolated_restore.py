@@ -1,13 +1,9 @@
 #!/usr/bin/env python3
-"""Verified isolated restore rehearsal of encrypted DEV checkpoint outside DEV stack.
+"""Disabled legacy restore rehearsal; it does not provide a verified restore.
 
-Guarantees:
-- Fully isolated Docker network cc171-restore-net (no host port exposure).
-- Dedicated MariaDB, Redis, and backend containers.
-- DEV shared database, site volumes, and containers are NEVER touched.
-- Uses fresh random credentials for the restored database; zero leaked secrets.
-- Full verification of schema, synthetic records, files, and bench doctor.
-- Complete teardown and cleanup of all temporary resources in finally block.
+The legacy implementation uses fixed Docker resource names and a network that is
+not isolated from external providers. Its cleanup may remove existing resources.
+Do not remove the fail-closed guard without replacing and reviewing the procedure.
 """
 
 import argparse

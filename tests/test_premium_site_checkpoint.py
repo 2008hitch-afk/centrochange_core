@@ -10,6 +10,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "infra"))
 from premium_site_checkpoint import (ASSET_LINK, compare, extract_verified,
@@ -130,6 +131,14 @@ class SiteCheckpointTests(unittest.TestCase):
         encrypted.write_bytes(encrypted.read_bytes() + b"x")
         with self.assertRaisesRegex(ValueError, "Encrypted checkpoint hash mismatch"):
             verify_encrypted(encrypted, key, report)
+
+    def test_bundle_rejects_unexpected_component_size_before_extracting(self):
+        outer, components = self._complete_bundle()
+        for component in components:
+            component["size"] += 1
+        with patch.object(tarfile.TarFile, "extractfile", side_effect=AssertionError("unexpected extraction")):
+            with self.assertRaisesRegex(ValueError, "component.*size"):
+                verify_bundle(outer, components, temp_root=self.root)
 
     def test_missing_uat_manifest_or_any_other_member_fails(self):
         for missing in ("sites/centrochange.local/private/uat/demo.json",
