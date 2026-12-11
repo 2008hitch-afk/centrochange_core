@@ -84,9 +84,9 @@ def run():
                 raise AssertionError('Receipt mutation allowed without session read permission')
             except frappe.PermissionError:
                 pass
-        assert protected_counts == {doctype: frappe.db.count(doctype) for doctype in protected_counts}
-        assert protected_state == frappe.db.get_value('Patient Appointment', appointment,
-            ['cc_paid', 'cc_settlement_revision'], as_dict=True)
+            assert protected_counts == {doctype: frappe.db.count(doctype) for doctype in protected_counts}
+            assert protected_state == frappe.db.get_value('Patient Appointment', appointment,
+                ['cc_paid', 'cc_settlement_revision'], as_dict=True)
         frappe.set_user(manager)
         try:
             receipts.record(**{**payload,'request_key':'cc156-draft','allocations':[{'appointment':draft_appointment,'amount':1}]})
