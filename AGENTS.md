@@ -4,7 +4,7 @@ Regole permanenti per gli agenti che operano su Centro Change (HC-0005). Questo 
 
 ## Prima di agire
 
-1. Leggere il [registro operativo](docs/qa/ACTIVE-GOAL-ROUTER.md) come indice datato e verificare live [tracker #156](https://github.com/2008hitch-afk/centrochange_core/issues/156), Issue assegnata, ultimo mandato Owner, PR, HEAD e CI pertinenti. Non riprendere da un vecchio checkpoint o da una roadmap storica.
+1. Leggere [STATUS.md](docs/STATUS.md) come indice operativo e verificare live [tracker #156](https://github.com/2008hitch-afk/centrochange_core/issues/156), Issue assegnata, ultimo mandato Owner, PR, HEAD e CI pertinenti. Non riprendere da un vecchio checkpoint o da una roadmap storica.
 2. Consultare [architettura](ARCHITECTURE.md), [sicurezza](SECURITY.md), [decisioni](docs/DECISIONS.md), [matrice requisiti](docs/qa/FUNCTIONAL-COVERAGE-DETAIL.csv) e [runtime baseline](docs/RUNTIME-BASELINE.md) secondo lo scope. Verificare le decisioni HC-0005 originali, specialmente se successive al registro.
 3. Applicare [SOP v1.1](SOP-v1.1.md) e [adozione brownfield](docs/factory/ADOPTION-2026-11-03.md). Caricare le skill pertinenti, incluse quelle locali di UI Premium. Non eseguire bootstrap su questo repository; usare il CLI Factory per stato/validazione strutturale.
 4. Distinguere le numerazioni dei macro-GOAL MVP dagli AUDIT funzionali. Non migrare o autorizzare GOAL storici per inferenza. Un mandato specifico non autorizza altri lavori o ambienti.
@@ -49,4 +49,4 @@ Alla chiusura di ogni macro-GOAL Frappe/ERPNext eseguire Goal Learning Extractio
 
 ## Manutenzione documentale
 
-Una fonte autorevole per responsabilità. Non copiare nuovi checkpoint nei file di istruzioni o nel README; mantenere lo stato nel registro e nelle Issue/PR pertinenti. Conservare decisioni, supersessioni, prove, ID e riferimenti. Non spostare file richiesti da Factory, script, CI o skill senza mappa delle dipendenze e verifiche. La [versione precedente di AGENTS.md](https://github.com/2008hitch-afk/centrochange_core/blob/a5cd7982506f5ed557a88603b26763ec0af5b16c/AGENTS.md) conserva i mandati storici; non interpretarli come autorizzazioni correnti.
+Una fonte autorevole per responsabilità: DECISIONS per le regole vigenti, STATUS per stato e lacune, matrice CSV per esiti puntuali. Quando una decisione cambia, sostituire la formulazione precedente, non aggiungere addendum o blocchi di precedenza. Non duplicare stato o mandati nel README o in AGENTS. Eliminare dal tree operativo documenti superati una volta verificati riferimenti, dipendenze, regole residue ed evidenze necessarie; nessuna cartella di archivio storico. Non riscrivere la cronologia Git. Preservare file Factory, contratti, skill, ID e prove ancora necessarie.
