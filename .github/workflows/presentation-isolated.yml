@@ -118,12 +118,24 @@ jobs:
           package=centrochange-core-uat
           api="users/$GITHUB_REPOSITORY_OWNER/packages/container/$package"
           if visibility=$(gh api "$api" --jq .visibility 2>"$RUNNER_TEMP/package-query.err"); then
-            test "$visibility" = private
-          else
-            # GitHub creates new container packages as private. Reject all other errors.
-            grep -Fq '(HTTP 404)' "$RUNNER_TEMP/package-query.err"
-            test "$(curl -sS -o /dev/null -w '%{http_code}' "https://api.github.com/$api")" = 404
+            if [[ "$visibility" != private ]]; then
+              echo "Release package must be private. Aborting before image upload." >&2
+              exit 1
+            fi
+          elif ! grep -Fq '(HTTP 404)' "$RUNNER_TEMP/package-query.err"; then
+            grep -oE 'HTTP [0-9]{3}' "$RUNNER_TEMP/package-query.err" >&2 || true
+            echo "Could not verify authenticated package metadata." >&2
+            exit 1
           fi
+          # Missing packages start private. Check anonymous access on GHCR itself.
+          anonymous_status=$(curl --silent --show-error --get --output /dev/null --write-out '%{http_code}' \
+            --data-urlencode 'service=ghcr.io' --data-urlencode "scope=repository:$GITHUB_REPOSITORY_OWNER/$package:pull" \
+            https://ghcr.io/token)
+          if [[ "$anonymous_status" != 403 ]]; then
+            echo "Expected GHCR to deny anonymous pull, got HTTP $anonymous_status. Aborting before upload." >&2
+            exit 1
+          fi
+          echo "Private registry preflight passed."
           export DOCKER_CONFIG
           DOCKER_CONFIG=$(mktemp -d "$RUNNER_TEMP/cc-docker-XXXXXXXX")
           trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
@@ -133,7 +145,10 @@ jobs:
           image_id=$(docker image inspect cc205-ci:local --format '{{.Id}}')
           docker tag cc205-ci:local "$tag"
           docker push "$tag"
-          test "$(gh api "$api" --jq .visibility)" = private
+          if [[ "$(gh api "$api" --jq .visibility)" != private ]]; then
+            echo "Private visibility of the uploaded package could not be verified." >&2
+            exit 1
+          fi
           remote=$(docker image inspect "$tag" --format '{{json .RepoDigests}}' |
             jq -er --arg repo "$repository@" '[.[] | select(startswith($repo))] | unique | select(length == 1) | first')
           # A new directory transport has no Docker layers cached from the build.
@@ -147,7 +162,8 @@ jobs:
               sha256sum --check --quiet
           )
           jq -cn --arg source "$GITHUB_SHA" --arg digest "$remote" --arg config "$image_id" \
-            '{source_sha:$source,private_registry_ref:$digest,image_config:$config}' >> "$RUNNER_TEMP/tested-images.jsonl"
+            --slurpfile manifest "$snapshot/manifest.json" \
+            '{source_sha:$source,private_registry_ref:$digest,image_config:$config,layers:[$manifest[0].layers[] | {digest,size}]}' >> "$RUNNER_TEMP/tested-images.jsonl"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: tested-images-${{ github.sha }}
