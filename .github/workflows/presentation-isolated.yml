@@ -69,6 +69,9 @@ jobs:
           python3 infra/verify_full_single_stack.py --source
 
   presentation-clone:
+    permissions:
+      contents: read
+      packages: write
     needs: [dataset-offline, frontend-synthetic]
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -100,15 +103,54 @@ jobs:
             --expected-source-sha "$CC_PREVIOUS_SHA" --expected-digest "$(cat "$RUNNER_TEMP/previous.iid")" > "$RUNNER_TEMP/tested-images.jsonl"
           python3 infra/deploy_candidate_dev.py --verify-only --image cc205-ci:local \
             --expected-source-sha "$GITHUB_SHA" --expected-digest "$(cat "$RUNNER_TEMP/candidate.iid")" >> "$RUNNER_TEMP/tested-images.jsonl"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: tested-images-${{ github.sha }}
-          path: ${{ runner.temp }}/tested-images.jsonl
-          if-no-files-found: error
-          retention-days: 30
       - name: Confirm isolated resources removed
         if: always()
         run: |
           test -z "$(docker ps -a --filter name=cc205-ci- --format '{{.Names}}')"
           test -z "$(docker volume ls --filter name=cc205-ci- --format '{{.Name}}')"
           test -z "$(docker network ls --filter name=cc205-ci- --format '{{.Name}}')"
+      - name: Retain the selected, tested package in the private UAT registry
+        if: github.repository == '2008hitch-afk/centrochange_core' && (github.ref == 'refs/heads/consolidation/issue-207' || github.ref == 'refs/heads/main') && vars.CC_RETAIN_UAT_SHA == github.sha
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          package=centrochange-core-uat
+          api="users/$GITHUB_REPOSITORY_OWNER/packages/container/$package"
+          if visibility=$(gh api "$api" --jq .visibility 2>"$RUNNER_TEMP/package-query.err"); then
+            test "$visibility" = private
+          else
+            # GitHub creates new container packages as private. Reject all other errors.
+            grep -Fq '(HTTP 404)' "$RUNNER_TEMP/package-query.err"
+            test "$(curl -sS -o /dev/null -w '%{http_code}' "https://api.github.com/$api")" = 404
+          fi
+          export DOCKER_CONFIG
+          DOCKER_CONFIG=$(mktemp -d "$RUNNER_TEMP/cc-docker-XXXXXXXX")
+          trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          repository="ghcr.io/$GITHUB_REPOSITORY_OWNER/$package"
+          tag="$repository:$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          image_id=$(docker image inspect cc205-ci:local --format '{{.Id}}')
+          docker tag cc205-ci:local "$tag"
+          docker push "$tag"
+          test "$(gh api "$api" --jq .visibility)" = private
+          remote=$(docker image inspect "$tag" --format '{{json .RepoDigests}}' |
+            jq -er --arg repo "$repository@" '[.[] | select(startswith($repo))] | unique | select(length == 1) | first')
+          # A new directory transport has no Docker layers cached from the build.
+          snapshot=$(mktemp -d "$RUNNER_TEMP/cc-verified-XXXXXXXX")
+          skopeo copy --preserve-digests --src-authfile "$DOCKER_CONFIG/config.json" "docker://$remote" "dir:$snapshot"
+          (
+            cd "$snapshot"
+            printf '%s  manifest.json\n' "${remote##*@sha256:}" | sha256sum --check
+            jq -e --arg config "$image_id" '.config.digest == $config' manifest.json >/dev/null
+            jq -r '.config.digest, .layers[].digest | ltrimstr("sha256:") | "\(.)  \(.)"' manifest.json |
+              sha256sum --check --quiet
+          )
+          jq -cn --arg source "$GITHUB_SHA" --arg digest "$remote" --arg config "$image_id" \
+            '{source_sha:$source,private_registry_ref:$digest,image_config:$config}' >> "$RUNNER_TEMP/tested-images.jsonl"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: tested-images-${{ github.sha }}
+          path: ${{ runner.temp }}/tested-images.jsonl
+          if-no-files-found: error
+          retention-days: 30
