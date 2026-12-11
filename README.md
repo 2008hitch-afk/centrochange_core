@@ -10,13 +10,12 @@ Gestionale verticale Centro Change (HC-0005), basato su Frappe Framework, ERPNex
 | Architettura e responsabilità dei componenti | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | Decisioni tecniche e Owner | [docs/DECISIONS.md](docs/DECISIONS.md) e decisioni HC-0005 collegate |
 | Requisiti e tracciabilità | [matrice CSV](docs/qa/FUNCTIONAL-COVERAGE-DETAIL.csv), [matrice capability](docs/CAPABILITY-EVALUATION-MATRIX.md) |
-| Stato e lavoro autorizzato | [registro operativo](docs/qa/ACTIVE-GOAL-ROUTER.md) + [Issue #156](https://github.com/2008hitch-afk/centrochange_core/issues/156) + Issue/PR/CI live pertinenti |
+| Stato e lavoro autorizzato | [STATUS.md](docs/STATUS.md) + Issue/PR/CI live pertinenti |
 | Metodo e sicurezza | [SOP v1.1](SOP-v1.1.md), [SECURITY.md](SECURITY.md), [adozione Factory](docs/factory/ADOPTION-2026-11-03.md) |
 | Esecuzione, backup e verifiche DEV | [infra/README.md](infra/README.md), [runtime baseline](docs/RUNTIME-BASELINE.md), [backup runbook](docs/DEV-BACKUP-RUNBOOK.md) |
 | Interfaccia e direzione visuale | [Design system](docs/ui/CENTROCHANGE-UI-DESIGN-SYSTEM-v1.md), [architettura React](docs/ui/premium-react/ARCHITECTURE-REACT-FRAPPE.md) |
-| Roadmap e baseline MVP storiche | [roadmap](docs/MVP-GOAL-ROADMAP-v0.1.md), [baseline](docs/MVP-IMPLEMENTATION-BASELINE-v0.1.md) |
 
-Il registro e le matrici attuali contengono snapshot datati: leggere le decisioni Owner più recenti nelle fonti originali e verificare live Issue, PR, HEAD e CI. Una nota storica non è un mandato operativo. Main, candidato, DEV/STAGING installato, accettazione Owner e produzione sono stati distinti. Non inferire lo stato del server dal repository.
+Verificare le decisioni vigenti e lo stato live di Issue, PR, HEAD e CI. Main, candidato, DEV/STAGING installato, accettazione Owner e produzione sono stati distinti. Non inferire lo stato del server dal repository.
 
 ## Struttura tecnica
 
@@ -44,6 +43,3 @@ python3 infra/dev_backup.py --destination /tmp/cc-dev-backups
 
 Nessun dato reale, secret, credenziale, backup o dump DB in Git. Le prove DEV e le simulazioni SdI/TS non autorizzano produzione né trasmissioni fiscali reali. Consultare AGENTS, SOP e mandato specifico prima di eseguire operazioni.
 
-## Storia
-
-I checkpoint e le evidenze storiche restano tracciati nei documenti originali e in Git. Il [README precedente al refactor](https://github.com/2008hitch-afk/centrochange_core/blob/a5cd7982506f5ed557a88603b26763ec0af5b16c/README.md) conserva integralmente i vecchi riepiloghi. La [Issue #207](https://github.com/2008hitch-afk/centrochange_core/issues/207) traccia la razionalizzazione documentale; questo README non è un registro di avanzamento.
