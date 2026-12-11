@@ -41,7 +41,6 @@ def has_allocation(appointment):
 def history(patient, center):
     patient_context(patient, center)
     rows = _rows(patient, center)
-    reversed_names = {item.get('reversal_of') for row in rows for item in json.loads(row.allocations) if item.get('reversal_of')}
     result = []
     for row in rows:
         allocations = json.loads(row.allocations)
@@ -52,14 +51,20 @@ def history(patient, center):
             if not appointment or appointment.patient != patient or appointment.cc_center != center:
                 frappe.throw('La storia degli incassi richiede una verifica autorizzata.', frappe.PermissionError)
             if not frappe.has_permission('Patient Appointment', 'read', allocation['appointment']):
-                continue
+                # Receipt metadata and reason describe the entire payment, so
+                # suppress the whole receipt if any allocation is inaccessible.
+                break
             allocation['appointment_date'] = appointment.appointment_date
             allocation['service_label'] = appointment.cc_service_label
             allocation['session'] = {'name': allocation['appointment'], 'patient': patient, 'cc_center': center,
                 'appointment_date': appointment.appointment_date, 'appointment_time': str(appointment.appointment_time),
                 'practitioner': appointment.practitioner, 'practitioner_name': appointment.practitioner_name,
                 'cc_closure_state': appointment.cc_closure_state, 'cc_service_label': appointment.cc_service_label}
-        result.append({**dict(row), 'allocations': allocations, 'reversed': row.name in reversed_names})
+        else:
+            result.append({**dict(row), 'allocations': allocations})
+    reversed_names = {item.get('reversal_of') for row in result for item in row['allocations'] if item.get('reversal_of')}
+    for row in result:
+        row['reversed'] = row['name'] in reversed_names
     return result
 
 
@@ -210,6 +215,8 @@ def center_records(center):
         except frappe.PermissionError:
             continue
         entries = json.loads(row.allocations)
+        if any(not frappe.has_permission('Patient Appointment', 'read', item['appointment']) for item in entries):
+            continue
         result.append({'name':row.name,'patient':row.patient,
             'patient_label':frappe.db.get_value('Patient',row.patient,'patient_name'),
             'receipt_date':row.receipt_date,'mode_of_payment':row.mode_of_payment,

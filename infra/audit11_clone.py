@@ -206,7 +206,7 @@ try:
     # A previous 404 can cache a negative redirect before the new hook is installed.
     # Exercise invalidation on this disposable site before checking the alias.
     cache_script = (
-        "import frappe; frappe.init(site='centrochange.local'); frappe.connect(); "
+        "import frappe; frappe.init(site='centrochange.local', sites_path='sites'); frappe.connect(); "
         "frappe.cache.hset('website_redirects', 'primo-incontro', False)"
     )
     clone.run_cmd(["docker", "exec", "-w", "/home/frappe/frappe-bench", clone.BACKEND_CONTAINER,
@@ -218,7 +218,7 @@ try:
     except urllib.error.HTTPError as error:
         assert error.code == 404, f"Expected cached negative redirect 404, got {error.code}"
     clear_script = (
-        "import frappe; frappe.init(site='centrochange.local'); frappe.connect(); "
+        "import frappe; frappe.init(site='centrochange.local', sites_path='sites'); frappe.connect(); "
         "from frappe.website.utils import clear_cache; clear_cache('primo-incontro')"
     )
     clone.run_cmd(["docker", "exec", "-w", "/home/frappe/frappe-bench", clone.BACKEND_CONTAINER,

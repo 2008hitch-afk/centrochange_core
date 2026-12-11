@@ -41,6 +41,10 @@ def deliver(name):
         return {'state': doc.state, 'replay': False}
 
     # Non-synthetic mode (Staging / Production)
+    # Pending with a successful enqueue must not create another Email Queue
+    # entry on retry. Actual delivery status requires separate reconciliation.
+    if doc.state == 'Pending' and int(doc.attempts or 0) > 0:
+        return {'state': doc.state, 'replay': True}
     # Check if real email delivery is enabled in site config
     if not frappe.conf.get('cc_email_booking_confirmation_enabled'):
         append('BOOKING_CONFIRMATION_QUEUED', doc.doctype, doc.name, None, {'appointment': doc.appointment, 'state': 'Pending'}, 'First-meeting confirmation stored without dispatch')
