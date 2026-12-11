@@ -15,6 +15,8 @@ Ricognizione GitHub: 11/12/2026. **Server live non verificato direttamente.** Re
 | Produzione | Non attestabile da questa ricognizione |
 | [#207](https://github.com/2008hitch-afk/centrochange_core/issues/207) / [#208](https://github.com/2008hitch-afk/centrochange_core/pull/208) | Consolidamento documentale in branch dedicato; sette percorsi documentali sovrapposti alla catena #205. Riconciliare al merge, non ripristinare testi obsoleti |
 
+I 12 commit esclusivi di main rispetto alla base comune 26d7dcc modificano soltanto sei documenti: README, CAPABILITY-EVALUATION-MATRIX, DECISIONS, ACTIVE-GOAL-ROUTER, FUNCTIONAL-COVERAGE-DETAIL.csv e FUNCTIONAL-COVERAGE-MATRIX. Nessuna divergenza di codice prodotto in quei 12 commit; la riconciliazione documentale resta necessaria.
+
 125 branch, 17 PR aperte (12 etichettate storico/non candidata, 4 prodotto, 1 documentale), 43 Issue aperte nella ricerca GitHub del 11/12. Classificare prima di chiudere o rimuovere; nessuna cancellazione automatica di lavoro unico. Tracker operativo [#156](https://github.com/2008hitch-afk/centrochange_core/issues/156); verificare live mandato, HEAD e CI prima di agire.
 
 ## Ultime evidenze operative
