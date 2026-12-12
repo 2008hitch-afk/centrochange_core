@@ -20,7 +20,6 @@ const specs: Spec[] = [
   { kind: 'Sales Invoice', label: 'Fatture pazienti', group: 'Finanza', fields: [{ key: 'name', label: 'Fattura' }, { key: 'party_label', label: 'Cliente' }, { key: 'posting_date', label: 'Data' }, { key: 'grand_total', label: 'Totale' }, { key: 'outstanding_amount', label: 'Residuo' }, { key: 'docstatus', label: 'Stato documento' }] },
   { kind: 'Purchase Invoice', label: 'Fatture professionisti', group: 'Finanza', fields: [{ key: 'name', label: 'Fattura' }, { key: 'party_label', label: 'Fornitore' }, { key: 'posting_date', label: 'Data' }, { key: 'grand_total', label: 'Totale' }, { key: 'outstanding_amount', label: 'Residuo' }, { key: 'docstatus', label: 'Stato documento' }] },
   { kind: 'Payment Entry', label: 'Pagamenti', group: 'Finanza', fields: [{ key: 'name', label: 'Pagamento' }, { key: 'party_label', label: 'Soggetto' }, { key: 'posting_date', label: 'Data' }, { key: 'payment_type', label: 'Tipo' }, { key: 'paid_amount', label: 'Importo' }, { key: 'unallocated_amount', label: 'Importo non attribuito' }, { key: 'docstatus', label: 'Stato documento' }] },
-  { kind: 'Bank Transaction', label: 'Movimenti bancari', group: 'Finanza', fields: [{ key: 'name', label: 'Movimento' }, { key: 'date', label: 'Data' }, { key: 'reference_number', label: 'Riferimento' }, { key: 'deposit', label: 'Entrata' }, { key: 'withdrawal', label: 'Uscita' }, { key: 'unallocated_amount', label: 'Importo non attribuito' }, { key: 'docstatus', label: 'Stato documento' }] }
 ]
 const view = (field: FieldSpec, value: unknown) => {
   if (value == null || value === '') return '—'
@@ -184,19 +183,7 @@ export function ScopedArchive({ boot, financeBoot, center }: { boot: Boot | null
         setDocument(result)
         setSelected({ ...row, ...result, party_label: result.party })
       } else {
-        let result: ArchiveRecord
-        if (kind === 'Bank Transaction' && Object.keys(row).length === 1) {
-          let offset = 0, found: ArchiveRecord | undefined
-          do {
-            const page = await listArchive(center, kind, offset, undefined, row.name)
-            found = page.rows.find(item => item.name === row.name)
-            if (found || !page.has_more) break
-            offset += page.rows.length
-            if (!page.rows.length) throw new Error('Risultati dell’archivio non disponibili.')
-          } while (true)
-          if (!found) throw new Error('Scheda non disponibile nel centro selezionato.')
-          result = found
-        } else result = financeKinds.includes(kind) ? row : await archiveDetail(center, kind, row.name)
+        const result = financeKinds.includes(kind) ? row : await archiveDetail(center, kind, row.name)
         if (gen !== detailGen.current) return
         setDocument(null); setSelected(result)
       }

@@ -41,7 +41,7 @@ def main():
   backend=importlib.import_module('remediation_acceptance')
   # These four historical probes require Owner-specific rows not present in a fresh lab.
   # Equivalent lifecycle/threshold tests remain in operations.integration_acceptance.
-  backend.MODULES=tuple(m for m in backend.MODULES if m not in ('security.audit_view_acceptance','scheduling.reopen_acceptance','finance.expectation_ui_acceptance','finance.bank_trace_acceptance'))
+  backend.MODULES=tuple(m for m in backend.MODULES if m not in ('security.audit_view_acceptance','scheduling.reopen_acceptance','finance.expectation_ui_acceptance'))
   with patch('subprocess.run',run),patch('subprocess.check_output',output):importlib.import_module('remediation_acceptance').main()
  else:
   sys.argv=['uat_browser_acceptance','--script',a.script,'--output-dir',a.output_dir]

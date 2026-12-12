@@ -7,7 +7,6 @@ frappe.pages['cc-unified-desk'].on_page_load = function(wrapper) {
   const root=$('<div class="cc-client" aria-label="Centro Change"></div>').appendTo(page.main)[0];
   const surfaces={
     agenda:{path:'/centrochange',script:'workspace.js',css:['workspace.css']},
-    finance:{path:'/finanza',script:'finance_workspace.js',css:['workspace.css']},
     professional:{path:'/professionista',script:'professional_view.js',css:['workspace.css','professional_view.css']},
     patient:{path:'/pazienti_report',script:'patient_report.js',css:['workspace.css','professional_view.css','patient_report.css']},
     audit:{path:'/registro_modifiche',script:'audit_view.js',css:['workspace.css']}
@@ -94,6 +93,7 @@ frappe.pages['cc-unified-desk'].on_page_load = function(wrapper) {
   function routeUrl(view,params){const u=new URL('/app/cc-unified-desk',location.origin);u.searchParams.set('cc_view',view);new URLSearchParams(params||'').forEach((v,k)=>{if(k!=='cc_view')u.searchParams.set(k,v)});return u.pathname+u.search;}
   async function navigate(path,replace=false){
     const u=new URL(path,location.origin),view=u.pathname==='/app/cc-unified-desk'?u.searchParams.get('cc_view')||'home':routeByPath[u.pathname];
+    if(u.pathname==='/finanza'||(view==='finance'&&allowed.finance)){location.assign('/finanza');return;}
     if(!view){if(u.pathname.startsWith('/login'))location.href=u.href;return;}
     if(!Object.hasOwn(allowed,view)||!allowed[view]){root.textContent='Accesso non autorizzato.';return;}
     const token=++generation;

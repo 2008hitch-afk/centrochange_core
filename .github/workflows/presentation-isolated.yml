@@ -5,6 +5,7 @@ on:
       - feature/client-presentation-dataset-20261107
       - consolidation/issue-207
       - client-adjustments/multisite-agenda
+      - finance/ciclo-economico
       - main
 
 permissions:
@@ -78,7 +79,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
-      CC_PREVIOUS_SHA: 79d5856c9efff3ccdddd061e5839defb14bbf0d7
+      CC_PREVIOUS_SHA: 2610daa777817490e57059c78a0b8f7955690c9e
       CC_REQUIRE_ADJUSTMENTS_BROWSER: '1'
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -119,6 +120,9 @@ jobs:
             ${{ runner.temp }}/cc211-browser/catalogo-desktop.png
             ${{ runner.temp }}/cc211-browser/sede-desktop.png
             ${{ runner.temp }}/cc211-browser/guest-indirizzo-mobile.png
+            ${{ runner.temp }}/cc211-browser/incassi-166-*.png
+            ${{ runner.temp }}/cc211-browser/compensi-personali-mobile.png
+            ${{ runner.temp }}/cc211-browser/fattura-fornitore-*.png
           if-no-files-found: error
           retention-days: 7
       - name: Record source revision and local image identity of both tested packages

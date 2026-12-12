@@ -8,7 +8,7 @@ import subprocess
 MODULES = (
     'operations.integration_acceptance', 'security.audit_view_acceptance',
     'scheduling.reopen_acceptance', 'finance.expectation_ui_acceptance',
-    'finance.bank_trace_acceptance', 'operations.confirmation_acceptance',
+    'operations.confirmation_acceptance',
     'operations.search_acceptance', 'finance.professional_view_acceptance',
     'finance.patient_report_acceptance', 'security.final_review_acceptance', 'uat.acceptance',
 )

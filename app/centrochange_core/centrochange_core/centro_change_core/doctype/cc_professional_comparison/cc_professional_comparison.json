@@ -17,7 +17,9 @@
   "problem",
   "snapshot_hash",
   "recorded_by",
-  "expected_known"
+  "expected_known",
+  "statement",
+  "accepted_difference"
  ],
  "fields": [
   {
@@ -90,6 +92,17 @@
    "label": "Expected Known",
    "fieldtype": "Check",
    "default": "0"
+  },
+  {
+   "fieldname": "statement",
+   "label": "Statement",
+   "fieldtype": "Link",
+   "options": "CC Compensation Statement"
+  },
+  {
+   "fieldname": "accepted_difference",
+   "label": "Difference approved",
+   "fieldtype": "Check"
   }
  ],
  "permissions": [

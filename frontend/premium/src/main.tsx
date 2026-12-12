@@ -3,7 +3,9 @@ import { createRoot } from 'react-dom/client'
 import { CalendarDays, UsersRound, Clock3, ChartNoAxesCombined, WalletCards, Bell, Menu, LogOut, ChevronDown, PanelLeftClose, X, Settings2, History, BookOpen, MapPin, Archive } from 'lucide-react'
 import { type Boot, type FinanceBoot, ops, finance, call } from './api'
 import { ServiceSettings } from './service_settings'
-import { Agenda, Patients, Professionals, ServiceCatalog, Availability, Reports, FinanceView, Access, Notifications } from './views'
+import { Agenda, Patients, Professionals, ServiceCatalog, Availability, Reports, Access, Notifications } from './views'
+import { FinanceView } from './finance_workspace'
+import { CompensationPanel } from './compensation'
 import { AuditLog } from './audit_log'
 import { ReportDashboard } from './report_dashboard'
 import { MasterArchive, syntheticArchive } from './master_archive'
@@ -12,12 +14,12 @@ import { configureDemoLabels } from './demo_labels'
 import { centerName } from './display_names'
 import './style.css'
 
-export type View = 'Agenda' | 'Pazienti' | 'Professionisti' | 'Servizi' | 'Sedi' | 'Disponibilità' | 'Report' | 'Finanza' | 'Archivi' | 'Gestione accessi' | 'Registro modifiche' | 'Notifiche'
+export type View = 'Agenda' | 'Pazienti' | 'Professionisti' | 'Servizi' | 'Sedi' | 'Disponibilità' | 'Report' | 'Finanza' | 'I miei compensi' | 'Archivi' | 'Gestione accessi' | 'Registro modifiche' | 'Notifiche'
 const icons: Record<View, React.ReactNode> = {
   Agenda: <CalendarDays />, Pazienti: <UsersRound />, Professionisti: <UsersRound />, Servizi: <BookOpen />, Sedi:<MapPin />, Disponibilità: <Clock3 />, Report: <ChartNoAxesCombined />,
-  Finanza: <WalletCards />, Archivi: <Archive />, 'Gestione accessi': <Settings2 />, 'Registro modifiche': <History />, Notifiche: <Bell />
+  Finanza: <WalletCards />, 'I miei compensi': <WalletCards />, Archivi: <Archive />, 'Gestione accessi': <Settings2 />, 'Registro modifiche': <History />, Notifiche: <Bell />
 }
-const allViews: View[] = ['Agenda', 'Pazienti', 'Professionisti', 'Servizi', 'Sedi', 'Disponibilità', 'Report', 'Finanza', 'Archivi', 'Gestione accessi', 'Registro modifiche', 'Notifiche']
+const allViews: View[] = ['Agenda', 'Pazienti', 'Professionisti', 'Servizi', 'Sedi', 'Disponibilità', 'Report', 'Finanza', 'I miei compensi', 'Archivi', 'Gestione accessi', 'Registro modifiche', 'Notifiche']
 function fromHash(): View {
   try {
     const raw = decodeURIComponent(location.hash.slice(1))
@@ -89,7 +91,7 @@ function App() {
     return () => removeEventListener('popstate', onPopState)
   }, [center])
   const roles = boot?.roles ?? []
-  const available = allViews.filter(v => v === 'Report' ? !!boot || !!financeBoot : v === 'Finanza' ? !!financeBoot : v === 'Archivi' ? syntheticArchive ? (roles.includes('CC Manager') || !!financeBoot?.can_write) : (roles.includes('CC Manager') && !!boot) || !!financeBoot : v === 'Sedi' ? roles.includes('CC Manager') : v === 'Notifiche' ? roles.includes('CC Manager') || roles.includes('CC Professional') || roles.includes('CC Secretariat') : ['Gestione accessi', 'Registro modifiche'].includes(v) ? roles.includes('CC Manager') : !!boot)
+  const available = allViews.filter(v => v === 'Report' ? !!boot || !!financeBoot : v === 'I miei compensi' ? roles.includes('CC Professional') : v === 'Finanza' ? !!financeBoot : v === 'Archivi' ? syntheticArchive ? (roles.includes('CC Manager') || !!financeBoot?.can_write) : (roles.includes('CC Manager') && !!boot) || !!financeBoot : v === 'Sedi' ? roles.includes('CC Manager') : v === 'Notifiche' ? roles.includes('CC Manager') || roles.includes('CC Professional') || roles.includes('CC Secretariat') : ['Gestione accessi', 'Registro modifiche'].includes(v) ? roles.includes('CC Manager') : !!boot)
   const isPureProfessional = roles.includes('CC Professional') && !roles.includes('CC Manager') && !roles.includes('CC Secretariat') && !financeBoot?.can_write
   const adminViews = isPureProfessional ? ['Finanza', 'Gestione accessi', 'Registro modifiche'] : ['Finanza', 'Archivi', 'Gestione accessi', 'Registro modifiche']
   const currentView = available.includes(view) ? view : !boot && financeBoot ? 'Finanza' : available[0]
@@ -165,13 +167,14 @@ function App() {
         {notice && <div className="alert success" role="status"><span>{notice}</span><button onClick={() => setNotice('')} aria-label="Chiudi avviso"><X /></button></div>}
         {!loading && currentView === 'Agenda' && boot && <Agenda key={center} boot={boot} center={center} agendaCenter={centers.length>1 ? agendaScope : center} feedback={feedback} refreshBoot={refreshBoot} financeBoot={financeBoot} onOpenPatientPayments={openPatientPayments} />}
         {!loading && currentView === 'Pazienti' && boot && <Patients key={center} boot={boot} center={center} feedback={feedback} refreshBoot={refreshBoot} financeBoot={financeBoot} onOpenReport={openDetailedReports} />}
-        {!loading && currentView === 'Professionisti' && boot && <Professionals key={center} boot={boot} center={center} />}
+        {!loading && currentView === 'Professionisti' && boot && <Professionals key={center} boot={boot} center={center} financeBoot={financeBoot} feedback={feedback} />}
         {!loading && currentView === 'Servizi' && boot && <ServiceCatalog boot={boot} center={center} feedback={feedback} refreshBoot={refreshBoot} />}
         {!loading && currentView === 'Sedi' && boot && <ServiceSettings sites center={center} feedback={feedback} onSaved={refreshBoot} />}
         {!loading && currentView === 'Disponibilità' && boot && <Availability boot={boot} center={center} feedback={feedback} />}
         {!loading && currentView === 'Report' && boot && <Reports boot={boot} center={center} feedback={feedback} financeBoot={financeBoot} initialPatient={reportPatient} />}
         {!loading && currentView === 'Report' && !boot && financeBoot && <ReportDashboard financeOnly boot={{center, centers: financeBoot.centers, patients: [], practitioners: [], services: [], packages: [], payment_methods: [], roles: []}} financeBoot={financeBoot} center={center} feedback={feedback} />}
-        {!loading && currentView === 'Finanza' && financeBoot && <FinanceView boot={financeBoot} center={center} feedback={feedback} />}
+        {!loading && currentView === 'I miei compensi' && boot && <CompensationPanel key={center} center={center} readOnlyPersonal feedback={feedback} />}
+        {!loading && currentView === 'Finanza' && financeBoot && <FinanceView key={center} boot={financeBoot} operations={boot} center={center} feedback={feedback} />}
         {!loading && currentView === 'Archivi' && (boot || financeBoot) && (syntheticArchive ? boot && <MasterArchive boot={boot} financeBoot={financeBoot} center={center} /> : <ScopedArchive boot={boot} financeBoot={financeBoot} center={center} />)}
         {!loading && currentView === 'Gestione accessi' && boot && <Access boot={boot} center={center} feedback={feedback} />}
         {!loading && currentView === 'Registro modifiche' && boot && <AuditLog feedback={feedback} />}

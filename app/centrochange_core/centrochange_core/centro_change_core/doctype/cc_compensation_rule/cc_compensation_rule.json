@@ -16,7 +16,11 @@
   "currency",
   "request_key",
   "payload_hash",
-  "recorded_by"
+  "recorded_by",
+  "unpaid_policy",
+  "periodicity",
+  "suggestion_threshold",
+  "use_threshold"
  ],
  "fields": [
   {
@@ -37,7 +41,7 @@
    "fieldname": "service_item",
    "label": "Service Item",
    "fieldtype": "Link",
-   "reqd": 1,
+   "reqd": 0,
    "options": "Item"
   },
   {
@@ -85,6 +89,28 @@
    "label": "Recorded By",
    "fieldtype": "Link",
    "options": "User"
+  },
+  {
+   "fieldname": "unpaid_policy",
+   "label": "Unpaid Policy",
+   "fieldtype": "Select",
+   "options": "Paid Only\nInclude Unpaid"
+  },
+  {
+   "fieldname": "periodicity",
+   "label": "Periodicity",
+   "fieldtype": "Select",
+   "options": "Monthly\nWeekly\nQuarterly\nOn Demand"
+  },
+  {
+   "fieldname": "suggestion_threshold",
+   "label": "Suggestion Threshold",
+   "fieldtype": "Int"
+  },
+  {
+   "fieldname": "use_threshold",
+   "label": "Use Threshold",
+   "fieldtype": "Check"
   }
  ],
  "permissions": [

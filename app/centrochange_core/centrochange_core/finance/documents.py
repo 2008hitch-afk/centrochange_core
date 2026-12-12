@@ -187,6 +187,22 @@ tr,.pair{{break-inside:avoid}}thead{{display:table-header-group}}footer{{margin-
 <dl>{meta}</dl>{body}<footer>Documento contabile di consultazione.</footer></main></body></html>'''
 
 
+def _test_invoice_html(doc):
+    from bs4 import BeautifulSoup
+    from centrochange_core.finance.guards import require_synthetic
+    require_synthetic()
+    # Render the fixed native Print Format, then retain only its document body. Frappe's
+    # desk CSS and website assets need not resolve over the network to print this invoice.
+    page = frappe.get_print(doc.doctype, doc.name, print_format='Centro Change Fattura di prova', no_letterhead=1)
+    body = BeautifulSoup(page, 'html.parser').select_one('.print-format')
+    if body is None:
+        frappe.throw('Il modello nativo di prova non ha prodotto un documento stampabile.')
+    return ('<!doctype html><html lang="it"><head><meta charset="utf-8"><style>'
+            '@page{size:A4;margin:16mm}body{font:10pt/1.45 Arial,sans-serif;color:#203047}'
+            'table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:5px;border-bottom:1px solid #dce4ed}'
+            'tr{page-break-inside:avoid}h2{font-size:18pt}</style></head><body>' + str(body) + '</body></html>')
+
+
 @frappe.whitelist(methods=['GET'])
 def preview(center, doctype, name, print_format=FORMAT):
     if print_format != FORMAT:
@@ -196,4 +212,28 @@ def preview(center, doctype, name, print_format=FORMAT):
     # Respect Frappe's native cancellation boundary without changing Print Settings.
     if doc.docstatus != 1:
         frappe.throw('L’anteprima è disponibile solo per documenti confermati.', frappe.PermissionError)
-    return {'doctype': doctype, 'name': doc.name, 'format': FORMAT, 'html': _html(_projection(doc, center))}
+    if doctype == 'Sales Invoice':
+        html = _test_invoice_html(doc)
+    else:
+        html = _html(_projection(doc, center))
+    return {'doctype': doctype, 'name': doc.name, 'format': FORMAT, 'html': html}
+
+
+@frappe.whitelist(methods=['GET'])
+def pdf(center, doctype, name):
+    """Serve the versioned native test invoice after document and print authorization."""
+    from centrochange_core.finance.guards import require_synthetic
+    require_synthetic()
+    doc = _document(center, doctype, name)
+    doc.check_permission('print')
+    if doctype != 'Sales Invoice' or doc.docstatus != 1:
+        frappe.throw('Seleziona una fattura paziente di prova confermata.', frappe.PermissionError)
+    from frappe.utils.pdf import get_pdf
+    from frappe.core.doctype.access_log.access_log import make_access_log
+    content = get_pdf(_test_invoice_html(doc))
+    make_access_log(doctype=doctype, document=doc.name, file_type='PDF', method='Print',
+                    page='Print Format: Centro Change Fattura di prova')
+    frappe.local.response.filename = frappe.scrub(doc.name) + '-prova.pdf'
+    frappe.local.response.filecontent = content
+    frappe.local.response.type = 'pdf'
+    frappe.local.response.display_content_as = 'inline'

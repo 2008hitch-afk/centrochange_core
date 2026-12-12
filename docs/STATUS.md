@@ -1,6 +1,10 @@
 # Centro Change — Stato operativo
 
-## Release UAT verificata
+## Ciclo economico
+
+La [Issue #215](https://github.com/2008hitch-afk/centrochange_core/issues/215) registra la ricevuta definitiva di CI, revisione e installazione Finance. Le prove native verificano quattro sedute per 166 €, riscossione in momenti diversi, documenti passivi e prospetti. I parametri fiscali definitivi e il modello cliente rimangono in [#214](https://github.com/2008hitch-afk/centrochange_core/issues/214).
+
+## Baseline di ritorno per la release Finance
 
 Il 12 dicembre 2026 alle 09:11 UTC è stata riaperta la UAT sulla sorgente `2610daa`, integrata nella [PR #212](https://github.com/2008hitch-afk/centrochange_core/pull/212). L'ambiente serve Premium React da un solo Site e un solo database. Sono attivi i sei servizi applicativi, MariaDB e i due Redis. La [baseline](RUNTIME-BASELINE.md) identifica immagine, checkpoint e ritorno verificato a `79d5856`. [Review indipendente sulla candidata](https://github.com/2008hitch-afk/centrochange_core/pull/212#issuecomment-7648371397) · [Ricevuta di rilascio e smoke HTTPS](https://github.com/2008hitch-afk/centrochange_core/issues/211#issuecomment-7648954968).
 

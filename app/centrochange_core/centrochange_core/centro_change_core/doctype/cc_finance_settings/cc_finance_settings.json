@@ -16,7 +16,9 @@
   "fiscal_configuration_verified",
   "simulation_only",
   "sales_tax_template",
-  "receipt_mode"
+  "receipt_mode",
+  "cc_test_stamp_note",
+  "cc_test_exemption"
  ],
  "fields": [
   {
@@ -47,8 +49,8 @@
    "fieldname": "unpaid_compensation_policy",
    "label": "Performed Unpaid Compensation Policy",
    "fieldtype": "Select",
-   "default": "HC-0005 DECISION-054",
-   "options": "HC-0005 DECISION-054",
+   "default": "Management Discretion",
+   "options": "Management Discretion",
    "read_only": 1
   },
   {
@@ -75,6 +77,16 @@
    "label": "Configured Receipt Mode",
    "fieldtype": "Link",
    "options": "Mode of Payment"
+  },
+  {
+   "fieldname": "cc_test_stamp_note",
+   "label": "Bollo, indicazione configurata per il test",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "cc_test_exemption",
+   "label": "Esenzioni e diciture di prova",
+   "fieldtype": "Small Text"
   }
  ],
  "permissions": [

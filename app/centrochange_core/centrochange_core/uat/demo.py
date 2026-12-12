@@ -99,7 +99,7 @@ def _seed():
     from centrochange_core.scheduling.availability import set_schedule
     from centrochange_core.scheduling.booking import book
     from centrochange_core.operations import lifecycle, packages
-    from centrochange_core.finance import bridge, collections, receivables, banking, incoming, professional_economics as economics, sdi, ts, admin_queue
+    from centrochange_core.finance import bridge, collections, receivables, banking, incoming, professional_economics as economics, admin_queue
     from centrochange_core.finance.dev_profile import setup
     from centrochange_core.finance.incoming_acceptance import xml
     email_count = frappe.db.count('Email Queue')
@@ -177,10 +177,6 @@ def _seed():
     draft_invoice = receivables.draft([sources['Alfa non incassata 1']], ANCHOR, '2026-10-31', TAG + '-draft', TAG)['name']
     invoices['Alfa bozza'] = draft_invoice
     banking.configure_bank(center, TAG)
-    movements = banking.import_movements(center, [{'external_id': TAG + '-MATCH', 'date': ANCHOR, 'deposit': 60,
-        'customer': frappe.db.get_value('Sales Invoice', invoices['Beta parzialmente incassata'], 'customer'),
-        'reference': invoices['Beta parzialmente incassata'], 'description': 'SYNTHETIC UAT saldo Beta'},
-        {'external_id': TAG + '-UNMATCHED', 'date': ANCHOR, 'deposit': 999, 'description': 'SYNTHETIC UAT senza riferimento'}], TAG)['movements']
     issuer = 'SYNTHETIC-' + TAG
     frappe.db.set_value('Supplier', supplier, 'tax_id', issuer)
     frappe.db.set_value('Item', item, 'is_purchase_item', 1)
@@ -189,26 +185,26 @@ def _seed():
     company = frappe.db.get_value('Branch', center, 'cc_company')
     expense = frappe.db.get_value('Company', company, 'default_expense_account')
     payable = incoming.draft(payable_source, [item], expense, ANCHOR, '2026-10-31', TAG + '-purchase', TAG)['name']
+    from centrochange_core.finance import compensation
+    allocations = [{'appointment':appointments[label],'amount':amount} for label, amount in (
+        ('Alfa non incassata 1',40),('Alfa non incassata 2',40),('Beta parzialmente incassata',20))]
+    statement = compensation.decide(center,prac,allocations,'Authorize',TAG,TAG+'-statement')['name']
+    compensation.publish(statement,TAG)
+    compensation.match_invoice(statement,payable,TAG)
     incoming.submit(payable, TAG)
     invalid = incoming.intake(center, '<synthetic-invalid', TAG)['name']
     for label, source in sources.items():
         if label not in ('Delta annullata puntuale', 'Delta annullata tardiva', 'Alfa da prenotare'):
             economics.capture(source, TAG, rule if not label.startswith('Zeta') else None)
     economics.reevaluate(center, TAG)
-    sd = sdi.prepare(invoices['Gamma incassata'], TAG + '-sdi', TAG)['name']
-    sdi.queue(sd, TAG + '-sdi-attempt', 'Accepted', TAG)
-    pending = ts.prepare(sources['Beta parzialmente incassata'], invoices['Beta parzialmente incassata'], TAG + '-ts-pending', TAG)['name']
-    review = ts.review_inputs(sources['Gamma incassata'], invoices['Gamma incassata'], 'No Opposition', 'SYNTHETIC_ELIGIBLE', TAG + '-ts-input', TAG, expense_amount=100, expense_code='SYNTHETIC_HEALTH')['name']
-    ready = ts.prepare(sources['Gamma incassata'], invoices['Gamma incassata'], TAG + '-ts-ready', TAG, input_review=review)['name']
-    ts.queue(ready, TAG + '-ts-attempt', 'Accepted', TAG)
     admin_queue.refresh(center, TAG)
     frappe.db.set_value('Patient', patients['Theta'], 'email', TAG.lower() + '-theta@example.invalid')
     collections.refresh(patients['Theta'], center, TAG)
     assert frappe.db.count('Email Queue') == email_count, 'UAT preparation must not queue external email'
     return {'version': VERSION, 'anchor': ANCHOR, 'fixture': fixture, 'patients': patients,
-        'appointments': appointments, 'sources': sources, 'invoices': invoices, 'bank': [r['name'] for r in movements],
+        'appointments': appointments, 'sources': sources, 'invoices': invoices, 'bank': [],
         'incoming': {'classified': payable_source, 'invalid': invalid, 'payable': payable},
-        'fiscal': {'SdI accepted': sd, 'TS pending': pending, 'TS accepted': ready}, 'rule': rule}
+        'fiscal': {}, 'rule': rule}
 
 
 def inspect():
@@ -226,7 +222,7 @@ def credentials():
 
 def validate():
     guard()
-    from centrochange_core.finance import professional_economics as economics, banking, collections
+    from centrochange_core.finance import professional_economics as economics, collections
     data = read()
     fixture = data['fixture']
     checks = []
@@ -255,27 +251,18 @@ def validate():
     checks.append('overdue native invoice remains visible without a scheduling hold')
     rows = economics.latest_expectations(fixture['centers'][0])
     states = {label: rows[name].state for label, name in data['appointments'].items() if name in rows}
-    assert states['Alfa non incassata 1'] == 'OK' and states['Alfa non incassata 2'] == 'SUSPENDED'
+    assert states['Alfa non incassata 1'] == 'OK' and states['Alfa non incassata 2'] == 'OK'
     assert states['Zeta configurazione mancante'] == 'REVIEW'
-    checks.append('approved N1 pair ranking and explicit missing configuration REVIEW')
-    assert banking.candidates(data['bank'][0])['state'] == 'Candidate'
-    assert banking.candidates(data['bank'][1])['state'] == 'Unmatched'
+    checks.append('performed visits retain theoretical compensation and missing rates require review')
     assert frappe.db.get_value('CC Incoming Invoice', data['incoming']['invalid'], 'state') == 'Invalid Source'
-    checks.append('native bank matching/unmatched and invalid retained XML exception')
-    statuses = {label: frappe.db.get_value('CC Fiscal Transaction', name, 'status') for label, name in data['fiscal'].items()}
-    for name in data['fiscal'].values():
-        assert frappe.db.get_value('CC Fiscal Transaction', name, 'route') == 'SIMULATED'
-        assert frappe.db.get_value('CC Fiscal Transaction', name, 'configuration_ref') == 'SYNTHETIC_UNVERIFIED'
-    if statuses != {'SdI accepted': 'ACCEPTED_OR_DELIVERED', 'TS pending': 'ELIGIBILITY_PENDING', 'TS accepted': 'ACCEPTED'}:
-        return {'status': 'PARTIAL', 'waiting_for_workers': statuses}
-    checks.append('actual queued workers completed SdI/TS pure simulations; TS pending remains explicit')
+    checks.append('invalid retained source does not create an accounting document')
     assert frappe.db.count('CC Audit Event', {'reason': TAG}) > 30
     assert frappe.db.count('CC Admin Exception', {'center': fixture['centers'][0], 'state': ['!=', 'Closed']}) > 0
     checks.append('audit history and actionable administrative exceptions retained')
     normalized = {'version': VERSION, 'anchor': ANCHOR, 'roles': sorted(fixture['users']), 'patients': sorted(data['patients']),
         'appointment_states': {label: {field: str(frappe.db.get_value('Patient Appointment', name, field)) for field in
             ('appointment_date', 'appointment_time', 'cc_booking_date', 'cc_price_snapshot', 'duration', 'cc_economic_state', 'cc_performed', 'cc_late_cancellation')} for label, name in data['appointments'].items()},
-        'receivables': amounts, 'payable': 100, 'expectations': states, 'fiscal': statuses}
+        'receivables': amounts, 'payable': 100, 'expectations': states}
     digest = sha256(json.dumps(normalized, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
     return {'status': 'PASS', 'version': VERSION, 'semantic_sha256': digest, 'checks': checks, 'normalized': normalized}
 

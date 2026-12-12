@@ -298,6 +298,9 @@ async function main() {
     assert.equal(fixture.users.director.user, 'marco.direzione@presentation.example.invalid')
     assert.equal(fixture.users.professional.user, 'giulia.moretti@presentation.example.invalid')
     await fs.mkdir(artifacts,{mode:0o700,recursive:true})
+    stage='ciclo Finance desktop/mobile'
+    await require('./finance_cycle_browser.cjs').checkFinance(browser,fixture,{contextFor,login,artifacts})
+    if(process.argv[2]==='--finance-only'){console.log('PASS native Chromium Finance desktop/mobile');return}
     const context=await contextFor(browser,1440)
     try {
       const page=await context.newPage()

@@ -160,7 +160,7 @@ test('all eleven live archives render a list or a genuine empty state', async ({
     await expect(page.getByRole('heading', { name: 'Archivi' })).toBeVisible()
     for (const label of ['Pazienti', 'Professionisti', 'Articoli', 'Tariffe', 'Tipi seduta',
       'Servizi del centro', 'Modelli pacchetto', 'Fatture pazienti', 'Fatture professionisti',
-      'Pagamenti', 'Movimenti bancari']) {
+      'Pagamenti']) {
       await page.getByRole('navigation', { name: 'Tipi di archivio' }).getByRole('button', { name: label, exact: true }).click()
       await expect(page.locator('.archive-panel h2')).toHaveText(label)
       await expect(page.locator('.archive-panel .panel-loading')).toHaveCount(0)
@@ -182,7 +182,7 @@ test('eleven live detail cards open with authorized records', async ({ browser }
     await expect(page.getByRole('navigation', { name: 'Tipi di archivio' })).toBeVisible()
     const labels = ['Pazienti', 'Professionisti', 'Articoli', 'Tariffe', 'Tipi seduta',
       'Servizi del centro', 'Modelli pacchetto', 'Fatture pazienti', 'Fatture professionisti',
-      'Pagamenti', 'Movimenti bancari']
+      'Pagamenti']
     for (const [index, label] of labels.entries()) {
       await page.getByRole('navigation', { name: 'Tipi di archivio' }).getByRole('button', { name: label, exact: true }).click()
       await expect(page.locator('.archive-panel h2')).toHaveText(label)

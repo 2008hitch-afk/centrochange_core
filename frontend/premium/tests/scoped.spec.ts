@@ -18,7 +18,6 @@ async function mock(page: Page, writes: Write[], role = 'CC Manager') {
     'Sales Invoice': [{ name: 'SINV-001', customer: 'CUS-001', party_label: 'Soggetto sintetico', posting_date: today, grand_total: 80, outstanding_amount: 20, docstatus: 1 }],
     'Purchase Invoice': [{ name: 'PINV-001', supplier: 'SUP-001', party_label: 'Soggetto sintetico', posting_date: today, grand_total: 40, outstanding_amount: 10, docstatus: 1 }],
     'Payment Entry': [{ name: 'PAY-001', party: 'CUS-001', party_label: 'Soggetto sintetico', posting_date: today, payment_type: 'Receive', paid_amount: 60, unallocated_amount: 0, docstatus: 1, modified: 'v1', references: [], reference_no: 'CC-HTTP-UAT0000001-ref' }],
-    'Bank Transaction': [{ name: 'BANK-001', date: today, reference_number: 'SYN-001', deposit: 60, withdrawal: 0 }]
   }
   await page.route('**/api/method/**', async route => {
     const request = route.request(), method = new URL(request.url()).pathname.split('/api/method/')[1]
@@ -149,11 +148,11 @@ test('anteprima scorrevole e riferimento operazione integro', async ({ page }) =
   await expect(page.locator('.archive-detail-page')).toContainText('CC-HTTP-UAT0000001-ref')
 })
 
-test('API catalogo: 9 liste, dettaglio, salvataggio con CSRF e anteprima stampa', async ({ page }, testInfo) => {
+test('API catalogo: 8 liste, dettaglio, salvataggio con CSRF e anteprima stampa', async ({ page }, testInfo) => {
   const writes: Write[] = []
   await mock(page, writes)
   await openArchives(page)
-  for (const name of ['Articoli', 'Tariffe', 'Tipi seduta', 'Servizi del centro', 'Modelli pacchetto', 'Fatture pazienti', 'Fatture professionisti', 'Pagamenti', 'Movimenti bancari']) {
+  for (const name of ['Articoli', 'Tariffe', 'Tipi seduta', 'Servizi del centro', 'Modelli pacchetto', 'Fatture pazienti', 'Fatture professionisti', 'Pagamenti']) {
     await page.getByRole('navigation', { name: 'Tipi di archivio' }).getByRole('button', { name, exact: true }).click()
     await expect(page.locator('.archive-panel tbody tr')).toHaveCount(1)
     await page.locator('.archive-panel tbody tr').first().click()
@@ -300,8 +299,9 @@ test('API scoped: archivi finanziari paginazione server-side oltre 500 record e 
   const writes: Write[] = []
   await mock(page, writes)
   const queries: Record<string, string>[] = []
-  await page.route('**/api/method/centrochange_core.finance.reporting.records*', async route => {
+  await page.route(/\/api\/method\/centrochange_core\.finance\.(reporting|payments)\.records/, async route => {
     const params = Object.fromEntries(new URL(route.request().url()).searchParams)
+    if(route.request().url().includes('finance.payments.records'))params.doctype='Payment Entry'
     queries.push(params)
     const offset = Number(params.offset ?? 0)
     const search = params.search ?? ''
@@ -328,7 +328,7 @@ test('API scoped: archivi finanziari paginazione server-side oltre 500 record e 
   })
   await openArchives(page)
   const nav = page.getByRole('navigation', { name: 'Tipi di archivio' })
-  for (const label of ['Fatture pazienti', 'Fatture professionisti', 'Movimenti bancari']) {
+  for (const label of ['Fatture pazienti', 'Fatture professionisti', 'Pagamenti']) {
     await nav.getByRole('button', { name: label, exact: true }).click()
     await expect(page.getByRole('button', { name: 'Carica altri' })).toBeVisible()
     await page.getByRole('button', { name: 'Carica altri' }).click()
@@ -339,7 +339,7 @@ test('API scoped: archivi finanziari paginazione server-side oltre 500 record e 
   }
   expect(queries.some(q => q.doctype === 'Sales Invoice' && q.limit === '100' && Number(q.offset) > 0)).toBe(true)
   expect(queries.some(q => q.doctype === 'Purchase Invoice' && q.limit === '100' && q.search === '520')).toBe(true)
-  expect(queries.some(q => q.doctype === 'Bank Transaction' && q.limit === '100' && q.search === '520')).toBe(true)
+  expect(queries.some(q => q.doctype === 'Payment Entry' && q.limit === '100' && q.search === '520')).toBe(true)
 })
 
 test('ricerca server-side mantiene un risultato trovato per codice anche se il nome visibile è diverso', async ({ page }) => {
@@ -507,27 +507,26 @@ test('Professionista: modifica operativa senza passare da Archivi', async ({ pag
   await expect(page.getByLabel('Motivo della modifica')).toBeVisible()
 })
 
-test('GOAL75: movimento bancario deep link usa la proiezione autorizzata anche oltre la prima pagina', async ({ page }) => {
-  await mock(page, [])
-  let searchedPages = 0
-  await page.route('**/api/method/centrochange_core.finance.reporting.records*', route => {
-    const params = new URL(route.request().url()).searchParams
-    if (params.get('doctype') !== 'Bank Transaction') return route.fallback()
-    const search = params.get('search') || '', offset = Number(params.get('offset') || 0)
-    if (!search) return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ message: { rows: [{ name: 'BANK-001', date: today, reference_number: 'SYN-001', deposit: 60, withdrawal: 0 }], has_more: false } }) })
-    searchedPages++
-    const data = search === 'BANK-001' ? offset === 0 ? { rows: Array.from({ length: 100 }, (_, i) => ({ name: `OTHER-${i}` })), has_more: true } : { rows: [{ name: 'BANK-001', date: today, reference_number: 'SYN-001', deposit: 60, withdrawal: 0 }], has_more: false } : { rows: [], has_more: false }
-    return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ message: data }) })
+test('GOAL75: il deep link pagamento verifica il documento nel perimetro autorizzato', async ({page})=>{
+  await mock(page,[])
+  const requests:string[]=[]
+  await page.route('**/api/method/centrochange_core.finance.payments.detail*',route=>{
+    const ref=new URL(route.request().url()).searchParams.get('name') || ''
+    requests.push(ref)
+    if(ref==='PAY-001')return route.fallback()
+    return route.fulfill({status:403,json:{exc:'PermissionError'}})
   })
   await openArchives(page)
-  await page.getByRole('navigation', { name: 'Tipi di archivio' }).getByRole('button', { name: 'Movimenti bancari' }).click()
+  const nav=page.getByRole('navigation',{name:'Tipi di archivio'})
+  await expect(nav.getByRole('button',{name:'Movimenti bancari'})).toHaveCount(0)
+  await nav.getByRole('button',{name:'Pagamenti'}).click()
   await page.locator('.archive-panel tbody tr').first().click()
-  await expect(page.locator('.archive-detail-page')).toContainText('SYN-001')
+  await expect(page.locator('.archive-detail-page')).toContainText('CC-HTTP-UAT0000001-ref')
   await page.reload()
-  await expect(page.locator('.archive-detail-page')).toContainText('SYN-001')
-  expect(searchedPages).toBeGreaterThanOrEqual(2)
-  await page.goto('./?archive_kind=Bank+Transaction&archive_record=OTHER-CENTER#Archivi')
-  await expect(page.getByRole('alert')).toContainText('Scheda non disponibile')
+  await expect(page.locator('.archive-detail-page')).toContainText('CC-HTTP-UAT0000001-ref')
+  expect(requests).toContain('PAY-001')
+  await page.goto('./?archive_kind=Payment+Entry&archive_record=OTHER-CENTER#Archivi')
+  await expect(page.getByRole('alert')).toBeVisible()
   await expect(page.locator('.archive-detail-page')).toHaveCount(0)
 })
 

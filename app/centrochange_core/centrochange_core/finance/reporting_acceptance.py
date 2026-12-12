@@ -26,7 +26,7 @@ def checks(fixture):
     result.append('session-date and posting-date periods explicit; missing expectations unknown; shared fiscal subjects are not silently allocated')
     reject(lambda:reporting.summary(center,'2026-01-01','2028-01-01'))
     reject(lambda:reporting.records(center,'CC Private Note'))
-    boot=reporting.bootstrap(center);assert boot['can_write'] and boot['unpaid_policy']=='HC-0005 DECISION-054' and boot['simulation_only']
+    boot=reporting.bootstrap(center);assert boot['can_write'] and boot['unpaid_policy']=='Management Discretion' and boot['simulation_only']
     for name in ('general_ledger','trial_balance'):
         native=native_reports.run(center,name,'2026-01-01','2026-12-31')
         assert native['read_only'] and native['center']==center and native['company']

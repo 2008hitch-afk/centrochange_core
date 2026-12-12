@@ -1,3 +1,4 @@
+import { PatientBilling } from './patient_billing'
 import { useEffect, useRef, useState } from 'react'
 import { type Boot, type FinanceBoot, type Patient, type Row, displayDate, money, ops, finance, requestKey, romeToday, time } from './api'
 import { demoPatient, demoText, serviceLabel } from './demo_labels'
@@ -62,7 +63,7 @@ export function PatientDetail({ boot, financeBoot, patient, center, feedback, in
   }, [center,profile,payerOpen,payerMode,payerSearch])
   const canViewPayments = Boolean(
     financeBoot &&
-    !boot.roles.includes('CC Professional') &&
+    (!boot.roles.includes('CC Professional') || boot.roles.includes('CC Manager')) &&
     boot.roles.some(r => ['CC Manager', 'CC Secretariat', 'CC Finance', 'CC Accountant'].includes(r))
   )
 
@@ -225,7 +226,10 @@ export function PatientDetail({ boot, financeBoot, patient, center, feedback, in
       <section className="detail-section patient-tab-notes"><h3>Note organizzative</h3><NoteHistory rows={history.organizational_notes} onCorrect={historical ? undefined : row => correct(row, false)} />{professional && <><h3>Note professionali riservate</h3><NoteHistory rows={history.private_notes} privateNotes onCorrect={historical ? undefined : row => correct(row, true)} /></>}{!historical && <form onSubmit={event => { event.preventDefault(); void addNote() }}><h3>{corrects ? `Rettifica di una nota ${notePrivate ? 'professionale riservata' : 'organizzativa'}` : 'Nuova nota'}</h3>{!corrects && professional && <fieldset className="note-kind"><legend>Tipo di nota</legend><label><input type="radio" name="note-kind" checked={!notePrivate} onChange={() => setNotePrivate(false)} /> Organizzativa</label><label><input type="radio" name="note-kind" checked={notePrivate} onChange={() => setNotePrivate(true)} /> Professionale riservata</label></fieldset>}<p className="scope-note" role="status">{notePrivate ? 'La nota professionale è visibile soltanto al professionista autorizzato nel contesto del paziente.' : 'La nota organizzativa è visibile ai ruoli autorizzati nel centro.'} {corrects ? 'La rettifica conserva il tipo e la versione precedente nello storico.' : 'Dopo il salvataggio il testo non si modifica: eventuali correzioni si registrano come rettifiche.'}</p><Field label={corrects ? 'Testo della rettifica' : 'Testo della nota'} required><textarea value={note} onChange={event => setNote(event.target.value)} required maxLength={100000} /></Field><FormError error={error} /><div className="form-actions">{corrects && <Button type="button" variant="secondary" onClick={() => { setCorrects(null); setNote(''); setNotePrivate(false) }}>Annulla rettifica</Button>}<Button type="submit" disabled={noteBusy || !note.trim()}>{noteBusy ? 'Salvataggio…' : corrects ? 'Registra rettifica' : 'Aggiungi nota'}</Button></div></form>}</section>
       <div className="patient-tab-packages"><PatientPackages boot={boot} patient={patient.name} center={center} packages={history.packages} feedback={feedback} onSuccess={refresh} readOnly={historical} /></div>
     </>}
-    {canViewPayments && <PatientPaymentsTab patient={patient} center={center} boot={boot} canWrite={Boolean(financeBoot?.can_write)} onOpenReport={onOpenReport} onOpenSession={(row, button) => openAppointment(row, button)} />}
+    {canViewPayments && (tab === 'Riepilogo' || tab === 'Pagamenti') && <section className="detail-section" aria-label="Situazione economica del paziente">
+      <PatientBilling patient={patient.name} center={center} canWrite={Boolean(financeBoot?.can_write)} feedback={feedback} onChange={refresh} />
+      {onOpenReport && <Button variant="secondary" onClick={() => onOpenReport(patient.name)}>Report del paziente</Button>}
+    </section>}
     </>}
   </article>{draft && <Modal title="Modifica paziente" onClose={() => setDraft(null)}><form onSubmit={event => { event.preventDefault(); void save() }}><Field label="Nome" required><input required value={draft.first_name ?? ''} onChange={event => { saveKey.current = requestKey(); setDraft({ ...draft, first_name: event.target.value }) }} /></Field><Field label="Cognome"><input value={draft.last_name ?? ''} onChange={event => { saveKey.current = requestKey(); setDraft({ ...draft, last_name: event.target.value }) }} /></Field><Field label="Email"><input type="email" value={draft.email ?? ''} onChange={event => { saveKey.current = requestKey(); setDraft({ ...draft, email: event.target.value }) }} /></Field><Field label="Cellulare"><input type="tel" value={draft.mobile ?? ''} onChange={event => { saveKey.current = requestKey(); setDraft({ ...draft, mobile: event.target.value }) }} /></Field><Field label="Telefono"><input type="tel" value={draft.phone ?? ''} onChange={event => { saveKey.current = requestKey(); setDraft({ ...draft, phone: event.target.value }) }} /></Field><Field label="Preferenza anagrafica Sistema Tessera Sanitaria"><select value={draft.cc_ts_preference ?? ''} onChange={event => { saveKey.current = requestKey(); setDraft({ ...draft, cc_ts_preference: event.target.value }) }}><option value="">Informazione non registrata</option><option value="No Opposition">Non si oppone alla trasmissione</option><option value="Opposed">Si oppone alla trasmissione</option></select></Field><Field label="Motivo" required><textarea required maxLength={500} value={reason} onChange={event => { saveKey.current = requestKey(); setReason(event.target.value) }} /></Field><FormError error={error} /><div className="form-actions"><Button type="button" variant="secondary" onClick={() => setDraft(null)}>Annulla</Button><Button type="submit" disabled={saving}>{saving ? 'Salvataggio…' : 'Salva'}</Button></div></form></Modal>}{payerOpen && <Modal title="Intestatario fiscale" onClose={() => setPayerOpen(false)}><form onSubmit={e => {e.preventDefault();void savePayer()}}>
   <p className="scope-note">La modifica è consentita soltanto in assenza di appuntamenti o documenti economici già registrati.</p>
@@ -248,221 +252,4 @@ export function PatientDetail({ boot, financeBoot, patient, center, feedback, in
   <FormError error={payerError} />
   <div className="form-actions"><Button type="button" variant="secondary" onClick={() => setPayerOpen(false)}>Annulla</Button><Button type="submit" disabled={payerBusy || !payerReason.trim() || (payerMode==='existing'&&!payerCustomer) || (payerMode==='new'&&(!payerFirst.trim()||!payerLast.trim()||!payerTaxId.trim()))}>{payerBusy?'Salvataggio…':'Salva intestatario'}</Button></div>
 </form></Modal>}</>
-}
-
-function PatientPaymentsTab({ patient, center, boot, canWrite, onOpenReport, onOpenSession }: {
-  patient: Patient; center: string; boot: Boot; canWrite: boolean; onOpenReport?: (patientId?: string) => void; onOpenSession: (row: Row, button: HTMLButtonElement) => void
-}) {
-  const [position, setPosition] = useState<{
-    blocked: boolean;
-    debts: Array<{
-      doctype: string;
-      name: string;
-      amount: number;
-      currency: string;
-      due_date?: string;
-      appointment_date?: string;
-      service_label?: string;
-      invoice_draft?: boolean;
-      original_due_date?: string;
-      override?: string | null;
-    }>;
-    agreement?: { mode: string; due_date?: string } | null;
-  } | null>(null)
-  const [project, setProject] = useState<{
-    customer?: string | null;
-    customer_label?: string | null;
-    accounting_mapping_available?: boolean;
-    totals?: {
-      invoiced?: number | null;
-      collected?: number | null;
-      outstanding?: number | null;
-      overdue?: number | null;
-      open_invoices?: number;
-    };
-    open_invoices?: Array<{
-      name: string;
-      posting_date: string;
-      currency: string;
-      grand_total: number;
-      outstanding_amount: number;
-      effective_due_date?: string;
-    }>;
-    scope_note?: string;
-  } | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
-  const [reload, setReload] = useState(0)
-  const [recording, setRecording] = useState(false)
-  const [amounts, setAmounts] = useState<Record<string, string>>({})
-  const [method, setMethod] = useState('')
-  const [date, setDate] = useState(romeToday())
-  const [reason, setReason] = useState('')
-  const [saving, setSaving] = useState(false)
-  const [receiptError, setReceiptError] = useState('')
-  const [receipts, setReceipts] = useState<Array<{name: string; receipt_date: string; creation?: string; mode_of_payment: string; reason: string; actor: string; reversed: boolean; allocations: Array<{cents: number; appointment?: string; appointment_date?: string; service_label?: string; session?: Row; reversal_of?: string}>}>>([])
-  const [receiptDetail, setReceiptDetail] = useState<{receipt: typeof receipts[number]; index: number} | null>(null)
-  const [historyError, setHistoryError] = useState(false)
-  const [correcting, setCorrecting] = useState('')
-  const [correctionReason, setCorrectionReason] = useState('')
-  const correctionKey = useRef(requestKey())
-  const receiptKey = useRef(requestKey())
-
-  useEffect(() => {
-    let live = true
-    setLoading(true); setError('')
-    const now = new Date()
-    const start = `${now.getFullYear()}-01-01`
-    const end = `${now.getFullYear()}-12-31`
-    Promise.allSettled([
-      finance<typeof position>('collections.position', { patient: patient.name, center }),
-      finance<typeof project>('patient_reporting.patient_view', { center, start, end, patient: patient.name }),
-      finance<typeof receipts>('operational_receipts.history', { center, patient: patient.name })
-    ]).then(([posRes, projRes, receiptRes]) => {
-      if (!live) return
-      const validPosition = posRes.status === 'fulfilled' && posRes.value && typeof posRes.value.blocked === 'boolean' && Array.isArray(posRes.value.debts) && posRes.value.debts.every(debt => debt && typeof debt.name === 'string' && debt.name.length > 0 && typeof debt.currency === 'string' && debt.currency.length > 0 && (typeof debt.amount === 'number' || typeof (debt.amount as unknown) === 'string' && String(debt.amount).trim() !== '') && Number.isFinite(Number(debt.amount)) && Number(debt.amount) >= 0)
-      if (validPosition && posRes.status === 'fulfilled') setPosition(posRes.value)
-      if (projRes.status === 'fulfilled') setProject(projRes.value)
-      if (receiptRes.status === 'fulfilled') { setReceipts(receiptRes.value); setHistoryError(false) }
-      else { setReceipts([]); setHistoryError(true) }
-      if (!validPosition) {
-        setError('Impossibile caricare i dati economici per questo paziente.')
-      }
-      setLoading(false)
-    })
-    return () => { live = false }
-  }, [patient.name, center, reload])
-
-  if (loading) return <section className="detail-section patient-tab-payments"><p role="status">Caricamento situazione economica e pagamenti…</p></section>
-  if (error) return <section className="detail-section patient-tab-payments"><p className="inline-error" role="alert">{error}</p></section>
-
-  const operationalDebts = (position?.debts ?? []).filter(d => d.doctype === 'Patient Appointment')
-  const unpaidSessionsCount = operationalDebts.length
-  const operationalDebtTotal = operationalDebts.reduce((sum, d) => sum + (Number(d.amount) || 0), 0)
-  const accountingResidual = project?.totals?.outstanding ?? null
-  const isBlocked = position?.blocked ?? false
-  const latestReceipt = [...receipts].filter(r => !r.allocations[0]?.reversal_of && !r.reversed).sort((a, b) => b.receipt_date.localeCompare(a.receipt_date) || String(b.creation ?? '').localeCompare(String(a.creation ?? '')))[0]
-
-  const agreementLabel = !position?.agreement ? 'Standard (seduta per seduta)' :
-    position.agreement.mode === 'Immediate' ? 'Pagamento immediato' :
-    position.agreement.mode === 'Month End' ? 'Fine mese' :
-    position.agreement.mode === 'Specific Date' ? `Data concordata (${displayDate(position.agreement.due_date)})` :
-    position.agreement.mode
-
-  return (
-    <section className="detail-section patient-tab-payments">
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16, flexWrap: 'wrap', gap: 12 }}>
-        <div>
-          <h3 style={{ margin: 0, fontSize: 18 }}>Situazione economica e pagamenti</h3>
-          <p className="scope-note" style={{ margin: '4px 0 0' }}>
-            Accordo di pagamento: <strong>{agreementLabel}</strong>
-          </p>
-        </div>
-        <Chip tone={isBlocked ? 'bad' : unpaidSessionsCount > 0 ? 'warn' : 'good'}>
-          {isBlocked ? 'Blocco prenotazioni attivo' : unpaidSessionsCount > 0 ? `${unpaidSessionsCount} ${unpaidSessionsCount === 1 ? 'seduta da saldare' : 'sedute da saldare'}` : 'Posizione regolare'}
-        </Chip>
-      </div>
-
-      <div className="metrics-grid" style={{ marginBottom: 20 }}>
-        <Metric
-          label="Sedute da saldare"
-          value={unpaidSessionsCount}
-          tone={unpaidSessionsCount > 0 ? 'amber' : 'green'}
-        />
-        <Metric
-          label="Da incassare"
-          value={money(operationalDebtTotal, 'EUR')}
-          tone={operationalDebtTotal > 0 ? 'amber' : 'green'}
-        />
-        <Metric
-          label="Ultimo incasso"
-          value={historyError ? 'Non disponibile' : latestReceipt ? money(latestReceipt.allocations.reduce((sum, item) => sum + item.cents, 0) / 100, 'EUR') : 'Nessuno'}
-          tone="blue"
-        />
-        <Metric
-          label="Stato prenotazioni"
-          value={isBlocked ? 'Bloccato' : 'Autorizzato'}
-          tone={isBlocked ? 'amber' : 'green'}
-        />
-      </div>
-
-      {canWrite && operationalDebts.some(d => !d.invoice_draft) && <Button onClick={() => setRecording(true)}>Registra incasso</Button>}
-      {recording && <form className="action-form" onSubmit={event => {
-        event.preventDefault(); setSaving(true); setReceiptError('')
-        const allocations = operationalDebts.filter(d => !d.invoice_draft && Number(amounts[d.name]) > 0).map(d => ({ appointment: d.name, amount: amounts[d.name] }))
-        finance('operational_receipts.record', { patient: patient.name, center, receipt_date: date, mode_of_payment: method, reason, request_key: receiptKey.current, allocations }, true)
-          .then(() => { receiptKey.current = requestKey(); setAmounts({}); setReason(''); setRecording(false); setReload(n => n + 1) })
-          .catch(e => setReceiptError(errorText(e))).finally(() => setSaving(false))
-      }}><h3>Registra incasso</h3><p>Indica l’importo ricevuto per ogni seduta. Puoi registrare un pagamento parziale.</p>
-        {operationalDebts.map(d => <Field key={d.name} label={`Seduta del ${displayDate(d.appointment_date)} · residuo ${money(d.amount, d.currency)}`}><input type="number" disabled={d.invoice_draft} title={d.invoice_draft ? 'Seduta collegata a una bozza di fattura: verifica la posizione contabile.' : undefined} min="0" max={d.amount} step="0.01" value={amounts[d.name] || ''} onChange={e => setAmounts({...amounts, [d.name]: e.target.value})} /></Field>)}
-        <Field label="Data incasso" required><input type="date" required value={date} onChange={e => setDate(e.target.value)} /></Field>
-        <Field label="Metodo" required><select required value={method} onChange={e => setMethod(e.target.value)}><option value="">Seleziona</option>{boot.payment_methods.map(m => <option key={m} value={m}>{m}</option>)}</select></Field>
-        <Field label="Causale" required><textarea required value={reason} onChange={e => setReason(e.target.value)} maxLength={2000} /></Field>
-        <FormError error={receiptError} /><div className="form-actions"><Button type="button" variant="secondary" onClick={() => setRecording(false)}>Annulla</Button><Button disabled={saving} type="submit">{saving ? 'Registrazione…' : 'Conferma incasso'}</Button></div>
-      </form>}
-      {historyError && <p className="inline-error" role="alert">Impossibile caricare i movimenti di pagamento. Riprova.</p>}
-      {receipts.length > 0 && <><h3>Movimenti di pagamento</h3><div className="table-wrap"><table><thead><tr><th>Data</th><th>Servizio / seduta</th><th>Importo</th><th>Metodo</th><th>Dettaglio</th></tr></thead><tbody>{receipts.flatMap(r => r.allocations.map((item, index) => <tr key={`${r.name}-${index}`}><td>{displayDate(r.receipt_date)}</td><td><strong>{serviceLabel(item.service_label) || 'Seduta'}</strong><br /><small>{item.appointment_date ? displayDate(item.appointment_date) : 'Data non disponibile'}</small>{item.session && <button type="button" className="patient-back" onClick={event => onOpenSession(item.session!, event.currentTarget)}>Vai alla seduta</button>}</td><td>{money(item.cents / 100)}{item.reversal_of ? <small>Rettifica</small> : r.reversed ? <small>Incasso rettificato</small> : null}</td><td>{receiptMethodLabel(r.mode_of_payment)}</td><td><Button type="button" variant="secondary" onClick={() => setReceiptDetail({receipt:r, index})}>Visualizza</Button></td></tr>))}</tbody></table></div>{receiptDetail && <Modal title="Dettaglio incasso" onClose={() => setReceiptDetail(null)}><div className="receipt-detail"><p>{receiptDetail.receipt.allocations[receiptDetail.index].reversal_of ? 'Rettifica del registro, non un rimborso' : receiptDetail.receipt.reversed ? 'Incasso rettificato' : 'Incasso'}</p><p>Riferimento: {receiptDetail.receipt.name}</p><p>Operatore: {auditActorName(receiptDetail.receipt.actor)}</p><p>Causale: {receiptDetail.receipt.reason}</p>{receiptDetail.receipt.allocations[receiptDetail.index].reversal_of && <p>Incasso originale: {receiptDetail.receipt.allocations[receiptDetail.index].reversal_of}</p>}{canWrite && !receiptDetail.receipt.reversed && !receiptDetail.receipt.allocations[receiptDetail.index].reversal_of && receiptDetail.index === 0 && <Button type="button" variant="secondary" onClick={() => { setCorrecting(receiptDetail.receipt.name); setReceiptDetail(null); setCorrectionReason(''); setReceiptError('') }}>Rettifica incasso</Button>}</div></Modal>}{receipts.map(r => correcting === r.name && <form key={r.name} className="action-form" onSubmit={event => { event.preventDefault(); setSaving(true); setReceiptError(''); finance('operational_receipts.reverse', {patient: patient.name, center, receipt: r.name, reason: correctionReason, request_key: correctionKey.current}, true).then(() => { correctionKey.current = requestKey(); setCorrecting(''); setReload(n => n + 1) }).catch(e => setReceiptError(errorText(e))).finally(() => setSaving(false)) }}><p>La rettifica annulla l’intera registrazione e ripristina i residui. Non effettua un rimborso.</p><Field label="Motivo della rettifica" required><textarea required maxLength={2000} value={correctionReason} onChange={e => setCorrectionReason(e.target.value)} /></Field><FormError error={receiptError} /><div className="form-actions"><Button type="button" variant="secondary" onClick={() => setCorrecting('')}>Annulla</Button><Button type="submit" disabled={saving}>Conferma rettifica</Button></div></form>)}</>}
-      <h3>Sedute da saldare e posizioni operative</h3>
-      <p className="scope-note">
-        Sedute svolte o addebitate in attesa di saldo o fatturazione nel centro.
-      </p>
-      {operationalDebts.length ? (
-        <DataTable
-          rows={operationalDebts as unknown as Row[]}
-          columns={[
-            { key: 'appointment_date', label: 'Seduta', render: (v, r) => <strong>{displayDate(v)} · {serviceLabel(r.service_label) || 'Seduta'}</strong> },
-            { key: 'amount', label: 'Importo', render: (v, r) => <>{money(v, String(r.currency || 'EUR'))}{r.invoice_draft ? ' · Bozza fattura da verificare' : ''}</> },
-            { key: 'due_date', label: 'Scadenza', render: v => displayDate(v) },
-            {
-              key: 'override',
-              label: 'Proroga',
-              render: v => v ? <Chip tone="blue">Deroga autorizzata</Chip> : <span>Termine ordinario</span>
-            }
-          ]}
-        />
-      ) : (
-        <Empty title="Nessuna seduta da saldare" detail="Tutte le sedute svolte risultano saldate o non addebitabili." />
-      )}
-
-      {project?.customer ? (
-        <div className="customer-fiscal-banner" style={{ marginTop: 24 }}>
-          <strong>Soggetto fiscale collegato:</strong> {project.customer_label || project.customer}
-          <p>
-            <strong>Residuo contabile complessivo:</strong> {money(project.totals?.outstanding ?? 0, 'EUR')} ({project.open_invoices?.length ?? 0} {project.open_invoices?.length === 1 ? 'fattura aperta' : 'fatture aperte'}).
-            <br />
-            Il residuo contabile è intestato formalmente al soggetto fiscale e non viene sommato o attribuito arbitrariamente al singolo paziente. I debiti operativi sopra indicati si riferiscono alle sedute svolte dal paziente non ancora saldate.
-          </p>
-          {project.open_invoices && project.open_invoices.length > 0 && (
-            <div style={{ marginTop: 12 }}>
-              <DataTable
-                rows={project.open_invoices as unknown as Row[]}
-                columns={[
-                  { key: 'name', label: 'Fattura', render: v => <strong>{String(v)}</strong> },
-                  { key: 'posting_date', label: 'Data', render: v => displayDate(v) },
-                  { key: 'grand_total', label: 'Totale', render: (v, r) => money(v, String(r.currency || 'EUR')) },
-                  { key: 'outstanding_amount', label: 'Residuo', render: (v, r) => <strong>{money(v, String(r.currency || 'EUR'))}</strong> },
-                  { key: 'effective_due_date', label: 'Scadenza', render: v => displayDate(v) }
-                ]}
-              />
-            </div>
-          )}
-        </div>
-      ) : (
-        <div className="customer-fiscal-banner" style={{ marginTop: 24 }}>
-          <strong>Nessun soggetto fiscale collegato</strong>
-          <p>
-            Questo paziente non è associato a un soggetto fiscale cliente. I debiti operativi sono gestiti esclusivamente tramite le sedute.
-          </p>
-        </div>
-      )}
-
-      {onOpenReport && (
-        <div style={{ marginTop: 24, paddingTop: 16, borderTop: '1px solid var(--border-subtle, #e2e8f0)' }}>
-          <Button variant="secondary" onClick={() => onOpenReport(patient.name)}>
-            Visualizza report dettagliato nel periodo →
-          </Button>
-        </div>
-      )}
-    </section>
-  )
 }

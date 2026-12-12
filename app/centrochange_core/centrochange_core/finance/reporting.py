@@ -144,7 +144,6 @@ def records(center, doctype, search='', limit=None, offset=0):
         'CC Incoming Invoice': ['name', 'state', 'supplier', 'invoice_number', 'invoice_date', 'total', 'currency', 'purchase_invoice', 'problem'],
         'Sales Invoice': ['name', 'docstatus', 'posting_date', 'customer', 'customer_name', 'grand_total', 'outstanding_amount', 'currency'],
         'Purchase Invoice': ['name', 'docstatus', 'posting_date', 'supplier', 'supplier_name', 'grand_total', 'outstanding_amount', 'currency', 'cc_incoming_source'],
-        'Bank Transaction': ['name', 'docstatus', 'date', 'deposit', 'withdrawal', 'unallocated_amount', 'reference_number'],
         'CC Economic Source Link': ['name', 'appointment', 'session_date', 'practitioner', 'patient', 'price', 'currency', 'performed', 'economic_state'],
         'CC Professional Expectation': ['name', 'appointment', 'practitioner', 'state', 'amount', 'amount_known', 'problem', 'rule']
     }
@@ -166,13 +165,12 @@ def records(center, doctype, search='', limit=None, offset=0):
             q = search.casefold()
             result = [r for r in result if any(q in str(v).casefold() for v in r.values())]
         return result
-    if doctype in ('Sales Invoice', 'Purchase Invoice', 'Bank Transaction'):
+    if doctype in ('Sales Invoice', 'Purchase Invoice'):
         def project(rows):
-            if doctype in ('Sales Invoice', 'Purchase Invoice'):
-                from centrochange_core.finance.documents import _party_aliases, _party_values
-                aliases = _party_aliases()
-                for row in rows:
-                    row['party_label'] = _party_values(doctype, row, aliases)
+            from centrochange_core.finance.documents import _party_aliases, _party_values
+            aliases = _party_aliases()
+            for row in rows:
+                row['party_label'] = _party_values(doctype, row, aliases)
             return rows
         options = {}
         if search:
@@ -181,8 +179,6 @@ def records(center, doctype, search='', limit=None, offset=0):
                 options['or_filters'] = {'customer': ['like', needle], 'name': ['like', needle]}
             elif doctype == 'Purchase Invoice':
                 options['or_filters'] = {'supplier': ['like', needle], 'name': ['like', needle]}
-            elif doctype == 'Bank Transaction':
-                options['or_filters'] = {'reference_number': ['like', needle], 'name': ['like', needle]}
         if paginated:
             rows = frappe.get_list(
                 doctype,

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Source/image parity for the complete #148 candidate; stdlib-only, read-only."""
+"""Source/image parity for the complete Centro Change release; stdlib-only, read-only."""
 import argparse
 import hashlib
 import importlib
@@ -13,94 +13,80 @@ ROOT = Path(__file__).resolve().parent.parent
 APP = Path('app/centrochange_core')
 BENCH_APP = Path('apps/centrochange_core')
 MANIFEST = Path('infra/full-single-stack-manifest.json')
-BASE_REV = '1f88207c6a71c4bf0252b912fe83313337cab16f'
+BASE_REV = '29ee0f61c92614e86d8e26cbba15d59ebcc39a6b'
 BASE_IMAGE = 'frappe/erpnext:v16.50.0@sha256:833bceb57233908cbc949d7aa533942b18e54b329d846b933b66937c62b7e4ae'
 VERSIONS = {'frappe': '16.50.0', 'erpnext': '16.50.0',
             'builder': '1.35.1', 'healthcare': '16.6.1'}
 REFS = {'builder': '37e958bc4f801d06d0438c21b97b42c45c4eaa51',
         'healthcare': 'dda107b26e3a0fe1dbd65c7257371235de054a04'}
-PREMIUM_ADDED = {
-    'centrochange_core/finance/operational_receipts.py',
-    'centrochange_core/finance/report_operational.py',
-    'centrochange_core/finance/report_dashboard.py',
-    'centrochange_core/finance/operational_receipts_acceptance.py',
-    'centrochange_core/centro_change_core/doctype/cc_operational_receipt/__init__.py',
-    'centrochange_core/centro_change_core/doctype/cc_operational_receipt/cc_operational_receipt.py',
-    'centrochange_core/centro_change_core/doctype/cc_operational_receipt/cc_operational_receipt.json',
-    'centrochange_core/service_settings.py',
-    'centrochange_core/service_rules.py',
-    'centrochange_core/scheduling/agenda_slots.py',
-    'centrochange_core/uat/service_settings_acceptance.py',
-    'centrochange_core/centro_change_core/doctype/cc_branch_opening/__init__.py',
-    'centrochange_core/centro_change_core/doctype/cc_branch_opening/cc_branch_opening.py',
-    'centrochange_core/centro_change_core/doctype/cc_branch_opening/cc_branch_opening.json',
-    'centrochange_core/centro_change_core/doctype/cc_service_practitioner/__init__.py',
-    'centrochange_core/centro_change_core/doctype/cc_service_practitioner/cc_service_practitioner.py',
-    'centrochange_core/centro_change_core/doctype/cc_service_practitioner/cc_service_practitioner.json',
-    'centrochange_core/catalog.py', 'centrochange_core/scoped_api.py',
-    'centrochange_core/operations/profiles.py',
-    'centrochange_core/operations/directors.py',
-    'centrochange_core/operations/practitioner_center_acceptance.py',
-    'centrochange_core/uat/display.py',
-    'centrochange_core/uat/presentation_seed.py',
-    'centrochange_core/uat/presentation_acceptance.py',
-    'centrochange_core/uat/presentation_dataset_v1.json',
-    'centrochange_core/finance/payments.py',
-    'centrochange_core/finance/documents.py',
-    'centrochange_core/www/premium.py',
-    'centrochange_core/www/cc-first-access.html',
-    'centrochange_core/www/cc_first_access.py',
-    'centrochange_core/www/premium.html',
-    'centrochange_core/www/premium_primo_incontro.py',
-    'centrochange_core/www/premium-primo-incontro.html',
-    'centrochange_core/public/premium/app.js',
-    'centrochange_core/public/premium/app.css',
-    'centrochange_core/public/premium/public.js',
-    'centrochange_core/public/premium/logo.webp',
-    'centrochange_core/public/premium/style-DH_FR32V.js',
-    'centrochange_core/scheduling/public_offer.py',
-    'centrochange_core/scheduling/native_scheduler.py',
-    'centrochange_core/public/css/login_v1.css',
-    'centrochange_core/public/js/login_v1.js',
+APPROVED_ADDED = {
+    'centrochange_core/centro_change_core/doctype/cc_compensation_statement/__init__.py',
+    'centrochange_core/centro_change_core/doctype/cc_compensation_statement/cc_compensation_statement.json',
+    'centrochange_core/centro_change_core/doctype/cc_compensation_statement/cc_compensation_statement.py',
+    'centrochange_core/centro_change_core/doctype/cc_compensation_statement_line/__init__.py',
+    'centrochange_core/centro_change_core/doctype/cc_compensation_statement_line/cc_compensation_statement_line.json',
+    'centrochange_core/centro_change_core/doctype/cc_compensation_statement_line/cc_compensation_statement_line.py',
+    'centrochange_core/centro_change_core/doctype/cc_incoming_arrival/__init__.py',
+    'centrochange_core/centro_change_core/doctype/cc_incoming_arrival/cc_incoming_arrival.json',
+    'centrochange_core/centro_change_core/doctype/cc_incoming_arrival/cc_incoming_arrival.py',
+    'centrochange_core/centro_change_core/print_format/centro_change_fattura_di_prova/centro_change_fattura_di_prova.json',
+    'centrochange_core/finance/compensation.py',
+    'centrochange_core/finance/compensation_acceptance.py',
+    'centrochange_core/finance/economics.py',
+    'centrochange_core/finance/economics_acceptance.py',
+    'centrochange_core/finance/invoice_settings.py',
+    'centrochange_core/finance/patient_billing.py',
+    'centrochange_core/finance/patient_billing_acceptance.py',
+    'centrochange_core/finance/payable_acceptance.py',
+    'centrochange_core/finance/payable_source.py',
+    'centrochange_core/finance/pec_adapter.py',
+    'centrochange_core/finance/receipt_posting.py',
+    'centrochange_core/public/premium/style-Dv0dUOZ3.js',
 }
-REVIEWED_BACKEND_DELTAS = {'centrochange_core/finance/receivables.py',
-                           'centrochange_core/finance/patient_reporting.py',
-                           'centrochange_core/operations/notifications.py',
-                           'centrochange_core/hooks.py',
-                           'centrochange_core/security/permissions.py',
-                           'centrochange_core/security/guards.py',
-                           'centrochange_core/security/diagnostics.py',
-                           'centrochange_core/security/audit.py',
-                           'centrochange_core/security/lifecycle.py',
-                           'centrochange_core/operations/notes.py',
-                           'centrochange_core/operations/install.py',
-                           'centrochange_core/operations/packages.py',
-                           'centrochange_core/finance/collections.py',
-                           'centrochange_core/uat/demo.py',
-                           'centrochange_core/scheduling/booking.py',
-                           'centrochange_core/scheduling/public_booking.py',
-                           'centrochange_core/operations/booking_confirmation.py',
-                           'centrochange_core/operations/confirmation_acceptance.py',
-                           'centrochange_core/www/primo_incontro.html',
-                           'centrochange_core/operations/workspace.py',
-                           'centrochange_core/operations/automation.py',
-                           'centrochange_core/operations/reporting.py',
-                           'centrochange_core/operations/lifecycle.py',
-                           'centrochange_core/operations/dev_acceptance.py',
-                           'centrochange_core/scheduling/availability.py',
-                           'centrochange_core/finance/reporting.py',
-                           'centrochange_core/operations/client_landing.py',
-                           'centrochange_core/finance/reporting_acceptance.py',
-                           'centrochange_core/security/dev_acceptance.py',
-                           'centrochange_core/security/fixture_cleanup.py',
-                           'centrochange_core/security/install.py',
-                           'centrochange_core/security/mixins.py',
-                           'centrochange_core/operations/website_brand.py',
-                           'centrochange_core/templates/cc_web_base.html',
-                           'centrochange_core/translations/it.csv'}
+APPROVED_REMOVED = {
+    'centrochange_core/finance/bank_trace_acceptance.py',
+    'centrochange_core/finance/banking_acceptance.py',
+    'centrochange_core/public/js/finance_workspace.js',
+    'centrochange_core/public/premium/style-DH_FR32V.js',
+}
+REVIEWED_BACKEND_DELTAS = {
+    'centrochange_core/centro_change_core/doctype/cc_compensation_rule/cc_compensation_rule.json',
+    'centrochange_core/centro_change_core/doctype/cc_finance_settings/cc_finance_settings.json',
+    'centrochange_core/centro_change_core/doctype/cc_finance_settings/cc_finance_settings.py',
+    'centrochange_core/centro_change_core/doctype/cc_incoming_invoice/cc_incoming_invoice.json',
+    'centrochange_core/centro_change_core/doctype/cc_professional_comparison/cc_professional_comparison.json',
+    'centrochange_core/centro_change_core/page/cc_unified_desk/cc_unified_desk.js',
+    'centrochange_core/finance/admin_queue.py',
+    'centrochange_core/finance/banking.py',
+    'centrochange_core/finance/collections.py',
+    'centrochange_core/finance/documents.py',
+    'centrochange_core/finance/fiscal.py',
+    'centrochange_core/finance/incoming.py',
+    'centrochange_core/finance/incoming_acceptance.py',
+    'centrochange_core/finance/install.py',
+    'centrochange_core/finance/operational_receipts.py',
+    'centrochange_core/finance/patient_reporting.py',
+    'centrochange_core/finance/permissions.py',
+    'centrochange_core/finance/professional_acceptance.py',
+    'centrochange_core/finance/professional_economics.py',
+    'centrochange_core/finance/receivables.py',
+    'centrochange_core/finance/reporting.py',
+    'centrochange_core/finance/reporting_acceptance.py',
+    'centrochange_core/finance/threshold_acceptance.py',
+    'centrochange_core/hooks.py',
+    'centrochange_core/public/js/cc_desk_fragments.js',
+    'centrochange_core/public/premium/app.js',
+    'centrochange_core/public/premium/public.js',
+    'centrochange_core/security/dev_acceptance.py',
+    'centrochange_core/uat/demo.py',
+    'centrochange_core/www/finanza.html',
+    'centrochange_core/www/finanza.py',
+    'centrochange_core/www/validazione.html',
+}
 ENDPOINT_MODULES = ('finance.operational_receipts', 'catalog', 'scoped_api', 'operations.profiles',
                     'service_settings', 'scheduling.agenda_slots', 'finance.payments', 'finance.documents',
-                    'finance.collections', 'scheduling.booking')
+                    'finance.collections', 'scheduling.booking', 'finance.patient_billing', 'finance.compensation',
+                    'finance.incoming', 'finance.economics', 'finance.invoice_settings')
 
 
 def require(value, message):
@@ -125,9 +111,10 @@ def source_manifest(root):
                       git(root, 'ls-tree', '-rz', '--name-only', BASE_REV, str(APP)).split(b'\0') if item]
     tracked_names = [Path(item.decode()).relative_to(APP).as_posix() for item in
                      git(root, 'ls-files', '-z', '--', str(APP)).split(b'\0') if item]
-    require(set(tracked_names) - set(baseline_names) == PREMIUM_ADDED,
+    require(set(tracked_names) - set(baseline_names) == APPROVED_ADDED,
             'Unexpected or missing files relative to approved backend')
-    require(not set(baseline_names) - set(tracked_names), 'Approved backend file removed')
+    require(set(baseline_names) - set(tracked_names) == APPROVED_REMOVED,
+            'Unexpected removal or restored retired file')
     files = {}
     for name in tracked_names:
         path = APP / name

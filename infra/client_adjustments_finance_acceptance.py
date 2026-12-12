@@ -19,13 +19,11 @@ def check():
     before = [frappe.db.count(dt) for dt in accounting]
     frappe.set_user("marco.direzione@presentation.example.invalid")
     assert receipt.name in {r["name"] for r in operational_receipts.history(receipt.patient, receipt.center)}
-    try:
-        receivables.draft([source], frappe.utils.today(), frappe.utils.today(),
-                          "qa211-invoice-on-receipt", "Prova sintetica di doppio incasso")
-    except frappe.ValidationError as exc:
-        assert "Incasso operativo presente" in str(exc)
-    else:
-        raise AssertionError("Invoicing an already allocated receipt was accepted")
+    # Billing now supports a previously collected appointment via the native receipt bridge.
+    # This read-only history regression must still have no ledger side effects.
+    from centrochange_core.finance.patient_billing import session_balances
+    row = next(r for r in session_balances(receipt.patient, receipt.center) if r['appointment'] == appointment)
+    assert row['paid'] > 0 and row['remaining'] >= 0
     assert [frappe.db.count(dt) for dt in accounting] == before
     item = frappe.db.get_value("Patient Appointment", appointment, "cc_service_item")
     template = frappe.get_doc({"doctype": "CC Package Template", "title": "Pacchetto sintetico QA",
@@ -39,7 +37,7 @@ def check():
     assert any(p["name"] == issued["name"] and p["available"] == 2
                for p in patient_history(receipt.patient, receipt.center)["packages"])
     assert [frappe.db.count(dt) for dt in accounting] == before
-    print("PASS receipt history, invoicing fence and no accounting posting; package grant, replay, balance, patient history")
+    print("PASS receipt history, settled balance and no posting from reads; package grant, replay, balance, patient history")
 
 
 frappe.logger = lambda *a, **k: logging.getLogger("presentation_finance_clone")

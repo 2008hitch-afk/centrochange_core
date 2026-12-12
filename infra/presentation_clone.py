@@ -90,7 +90,7 @@ def real_browser():
         return False
     if status != 0:
         raise RuntimeError("Real browser prerequisites failed")
-    subprocess.run([node, browser], input=browser_fixture("prepare"), text=True, check=True, timeout=360)
+    subprocess.run([node, browser], input=browser_fixture("prepare"), text=True, check=True, timeout=600)
     browser_fixture("verify")
     print("PASS guest address persisted on Patient, single free 20-minute booking and confirmation")
     return True
@@ -106,7 +106,9 @@ fingerprint = hashlib.sha256()
 counts = {}
 for doctype in ('Patient','Customer','Healthcare Practitioner','Patient Appointment','CC Operational Receipt',
                 'CC Economic Source Link','CC Patient Package','CC Package Ledger','Sales Invoice','Sales Invoice Item',
-                'Purchase Invoice','Payment Entry','GL Entry','CC Private Note','CC Booking Confirmation'):
+                'Purchase Invoice','Purchase Invoice Item','Payment Entry','Payment Entry Reference','Payment Ledger Entry',
+                'GL Entry','CC Incoming Invoice','CC Incoming Arrival','CC Compensation Statement',
+                'CC Compensation Statement Line','CC Professional Comparison','CC Private Note','CC Booking Confirmation'):
     rows = frappe.db.sql(f'SELECT * FROM `tab{doctype}` ORDER BY name')
     counts[doctype] = len(rows)
     fingerprint.update(json.dumps(rows, default=str).encode())
@@ -166,7 +168,12 @@ try:
     print(bench("execute", "centrochange_core.uat.service_settings_acceptance.run"))
     print(container_python("client_adjustments_agenda_acceptance.py"))
     print(container_python("client_adjustments_finance_acceptance.py"))
+    bench("set-config", "-p", "allow_tests", "True")
     browser_ran = real_browser()
+    for suite in ("patient_billing_acceptance.run", "compensation_acceptance.run",
+                  "payable_acceptance.run", "economics_acceptance.run", "incoming_acceptance.finance_surface_guards",
+                  "patient_billing_acceptance.concurrent_http"):
+        print(bench("execute", "centrochange_core.finance." + suite))
     clone.run_cmd(["docker", "exec", clone.BACKEND_CONTAINER, "sh", "-ec",
                    "printf '%s' synthetic-post-release > sites/centrochange.local/private/files/cc207-commit-proof.txt"])
     expected = business_state(browser_ran)

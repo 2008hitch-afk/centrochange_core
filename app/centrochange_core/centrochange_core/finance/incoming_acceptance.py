@@ -2,7 +2,7 @@
 from hashlib import sha256
 import frappe
 from centrochange_core.security import dev_acceptance as security
-from centrochange_core.finance import banking_acceptance,receivables_acceptance,incoming,banking
+from centrochange_core.finance import receivables_acceptance,incoming
 from centrochange_core.security.lifecycle import set_assignment
 
 
@@ -16,7 +16,7 @@ def xml(issuer='SYNTHETIC-PROVIDER-1',number='SYNTHETIC-EXPENSE-1',kind='TD01',v
 
 
 def checks(fixture):
-    result=banking_acceptance.checks(fixture);reject=receivables_acceptance.rejected
+    result=receivables_acceptance.checks(fixture);reject=receivables_acceptance.rejected
     frappe.set_user('Administrator')
     patient,center,prac=[fixture[k] for k in ('patient','center','prac1')]
     set_assignment(patient,center,prac,1,'Synthetic payable fixture assignment')
@@ -49,8 +49,8 @@ def checks(fixture):
     unsupported=incoming.intake(center,xml(number='SYNTHETIC-CREDIT',kind='TD04'),'Synthetic unsupported credit review')['name']
     assert frappe.db.get_value('CC Incoming Invoice',unsupported,'state')=='Unsupported Document'
     result.append('unsafe malformed and unsupported XML retained as explicit exceptions without accounting documents')
-    supplier=frappe.db.get_value('Healthcare Practitioner',prac,'supplier')
-    frappe.db.set_value('Supplier',supplier,'tax_id','SYNTHETIC-PROVIDER-1')
+    group=frappe.db.get_value('Supplier Group',{'is_group':0},'name')
+    supplier=incoming.create_supplier(name,group,'Synthetic ordinary supplier identity')['supplier']
     assert incoming.bind_supplier(name,supplier,'Synthetic exact fiscal supplier mapping')['state']=='Needs Classification'
     assert incoming.bind_supplier(name,supplier,'Synthetic supplier mapping retry')['replay']
     expense=frappe.db.get_value('Company',source.company,'default_expense_account')
@@ -68,16 +68,6 @@ def checks(fixture):
     assert submitted['docstatus']==1 and submitted['outstanding']==100 and frappe.db.count('GL Entry',{'voucher_no':native})>0
     assert incoming.submit(native,'Synthetic payable posting retry')['replay']
     result.append('explicit native payable submission creates native liability and GL exactly once')
-    movement={'external_id':'synthetic-expense-bank','date':'2026-10-05','withdrawal':40,'supplier':supplier,'reference':native,'description':'SYNTHETIC supplier transfer'}
-    bank=banking.import_movements(center,[movement],'Synthetic expense withdrawal')['movements'][0]['name']
-    candidate=banking.candidates(bank)
-    assert candidate['state']=='Candidate' and candidate['document_type']=='Purchase Invoice'
-    payment=banking.reconcile(bank,native,'Synthetic supplier bank reconciliation')
-    assert incoming.position(native)['outstanding']==60 and payment['movement']['unallocated']==0
-    assert banking.reconcile(bank,native,'Synthetic supplier bank replay')['movement']['replay']
-    banking.cancel(bank,'Synthetic expense reconciliation reversal')
-    assert incoming.position(native)['outstanding']==100
-    result.append('native bank withdrawal posts supplier payment clearance and allocation; reversal restores payable')
     incoming.cancel(native,'Synthetic classification correction cancellation')
     assert incoming.cancel(native,'Synthetic payable cancel retry')['replay']
     amended=incoming.amend(native,expense,'2026-10-05','2026-10-31','synthetic-payable-amend','Synthetic explicit classification amendment')['name']
@@ -121,22 +111,23 @@ def run():
 
 
 @security.synthetic_test
-def prepare_http(fixture, prepare_bank=True):
+def prepare_http(fixture, prepare_bank=True, ordinary_supplier=False):
     if frappe.session.user!='Administrator' or frappe.conf.get('cc_synthetic_dev')!=1:
         frappe.throw('Synthetic DEV Administrator required')
     if isinstance(fixture,str):
         fixture=frappe.parse_json(fixture)
     assert fixture['tag'].startswith('CC-HTTP-')
-    if prepare_bank:
-        banking_acceptance.prepare_http(fixture)
-    else:
-        from centrochange_core.finance.dev_profile import setup
-        setup(fixture['finance']['customer'])
-        from centrochange_core.finance import banking
-        banking.configure_bank(fixture['centers'][0],fixture['tag'])
+    from centrochange_core.finance.dev_profile import setup
+    setup(fixture['finance']['customer'])
     issuer='SYNTHETIC-'+fixture['tag']
-    supplier=fixture['finance']['supplier']
-    frappe.db.set_value('Supplier',supplier,'tax_id',issuer)
+    if ordinary_supplier:
+        company_name=fixture['tag']+' Servizi Generali'
+        group=frappe.db.get_value('Supplier Group',{'is_group':0},'name')
+        supplier=frappe.get_doc({'doctype':'Supplier','supplier_name':company_name,'tax_id':issuer,
+            'supplier_group':group,'supplier_type':'Company'}).insert(ignore_permissions=True).name
+    else:
+        supplier=fixture['finance']['supplier']
+        frappe.db.set_value('Supplier',supplier,'tax_id',issuer)
     item=fixture['catalog']['Item'][0]
     frappe.db.set_value('Item',item,'is_purchase_item',1)
     payload=xml(issuer,fixture['tag']+'-EXPENSE')
@@ -157,9 +148,50 @@ def cleanup_known_orphan_payloads():
     removed=0
     for private in (False,True):
         directory=Path(frappe.get_site_path('private' if private else 'public','files'))
-        for path in directory.glob('CC-INCOMING-*.xml.payload'):
+        for path in directory.glob('CC-INCOMING-*.payload'):
             digest=sha256(path.read_bytes()).hexdigest()
             url=('/private/files/' if private else '/files/')+path.name
             if digest in known and path.name.startswith('CC-INCOMING-'+digest) and not frappe.db.exists('File',{'file_url':url}):
                 path.unlink();removed+=1
     return {'known_synthetic_orphans_removed':removed}
+
+@security.synthetic_test
+def cleanup_http_supplier(supplier,tag):
+    """Remove only the dedicated synthetic ordinary supplier after its fixture has been withdrawn."""
+    if frappe.session.user!='Administrator' or frappe.conf.get('cc_synthetic_dev')!=1 or not tag.startswith('CC-HTTP-'):
+        frappe.throw('Serve la fixture locale di collaudo.')
+    doc=frappe.get_doc('Supplier',supplier)
+    if doc.supplier_name!=tag+' Servizi Generali' or doc.tax_id!='SYNTHETIC-'+tag:
+        frappe.throw('Il fornitore non appartiene alla fixture.')
+    frappe.delete_doc('Supplier',doc.name)
+
+
+@security.synthetic_test
+def finance_surface_guards():
+    from centrochange_core.finance import banking, fiscal
+    from centrochange_core.finance.guards import require_synthetic
+    from centrochange_core.finance.receivables_acceptance import rejected
+    require_synthetic()
+    if not frappe.conf.get('allow_tests') or frappe.session.user!='Administrator':
+        frappe.throw('Eseguire sul Site sintetico di collaudo.')
+    withdrawn=('import_movements','candidates','reconcile','cancel','unresolved')
+    assert all(not hasattr(banking,action) for action in withdrawn)
+    for dt in ('Account','Bank Account','Bank Transaction','Payment Entry'):
+        assert frappe.db.exists('DocType',dt)
+    assert callable(banking.configure_bank) and callable(banking.protected)
+    # Pin the flag on this process only. The simulator remains off on the installed UAT.
+    old=frappe.conf.get('cc_fiscal_simulation_test')
+    try:
+        frappe.conf['cc_fiscal_simulation_test']=0
+        rejected(fiscal.guard)
+        frappe.conf['cc_fiscal_simulation_test']=1
+        assert frappe.db.get_single_value('CC Finance Settings','simulation_only')
+        fiscal.guard()
+    finally:
+        if old is None:
+            frappe.conf.pop('cc_fiscal_simulation_test',None)
+        else:
+            frappe.conf['cc_fiscal_simulation_test']=old
+    jobs=[j for entries in frappe.get_hooks('scheduler_events').get('cron',{}).values() for j in entries]
+    assert not {'centrochange_core.finance.sdi.catch_up','centrochange_core.finance.ts.catch_up'}.intersection(jobs)
+    return {'status':'PASS','retired_actions':len(withdrawn),'native_doctypes':4,'isolated_simulator_guard':True}

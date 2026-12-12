@@ -100,12 +100,15 @@ def reverse(patient, center, receipt, reason, request_key):
         doc = frappe.get_doc('Patient Appointment', item['appointment'], for_update=True)
         if doc.patient != patient or doc.cc_center != center or previous.get(doc.name, 0) < item['cents']:
             frappe.throw('La posizione della seduta richiede una verifica autorizzata.')
-        if frappe.db.sql('''select i.name from `tabSales Invoice Item` i join `tabSales Invoice` p on p.name=i.parent
+        if not frappe.db.exists('Payment Entry', {'cc_operational_receipt': receipt}) and frappe.db.sql('''
+            select i.name from `tabSales Invoice Item` i join `tabSales Invoice` p on p.name=i.parent
             join `tabCC Economic Source Link` s on s.name=i.cc_economic_source
-            where s.appointment=%s and p.docstatus<2 and p.is_return=0 limit 1 for update''', (doc.name,)):
-            frappe.throw('La seduta è collegata a una fattura: verifica la posizione contabile.')
-        if int(doc.cc_paid or 0) and previous.get(doc.name, 0) == cents(doc.cc_price_snapshot):
+            where s.appointment=%s and p.docstatus=1 and p.is_return=0 limit 1 for update''', (doc.name,)):
+            frappe.throw('Prima della rettifica verifica l’attribuzione del pagamento storico sulla fattura.')
+        if int(doc.cc_paid or 0):
             changed.append(doc)
+    from centrochange_core.finance.receipt_posting import cancel_receipt_payment
+    cancel_receipt_payment(receipt, reason)
     correction = [{'appointment': x['appointment'], 'cents': -x['cents'], 'reversal_of': receipt} for x in entries]
     with internal_write('cc_operation_write'):
         frappe.get_doc({'doctype':'CC Operational Receipt', 'request_key':key, 'request_hash':fingerprint,
@@ -143,7 +146,7 @@ def record_from_authorized_closure(doc, mode_of_payment, reason):
         [{'appointment':doc.name, 'amount':doc.cc_price_snapshot}])
 
 
-def _record(patient, center, receipt_date, mode_of_payment, reason, request_key, allocations):
+def _record(patient, center, receipt_date, mode_of_payment, reason, request_key, allocations, allow_invoice=False, remaining_by_session=None):
     if not reason or not reason.strip() or len(reason) > 2000 or not request_key or len(request_key) > 140:
         frappe.throw('Indica causale e identificativo validi.')
     if not frappe.db.get_value('Mode of Payment', mode_of_payment, 'enabled', for_update=True):
@@ -179,14 +182,16 @@ def _record(patient, center, receipt_date, mode_of_payment, reason, request_key,
         doc = frappe.get_doc('Patient Appointment', item['appointment'], for_update=True)
         if doc.patient != patient or doc.cc_center != center or doc.cc_economic_state != 'Due' or doc.cc_closure_state not in ('Closed', 'Auto Locked') or doc.cc_paid or doc.cc_currency_snapshot != 'EUR':
             frappe.throw('Una seduta non è disponibile per questo incasso.')
-        if frappe.db.sql('''select i.name from `tabSales Invoice Item` i join `tabSales Invoice` p on p.name=i.parent
+        if not allow_invoice and frappe.db.sql('''select i.name from `tabSales Invoice Item` i join `tabSales Invoice` p on p.name=i.parent
             join `tabCC Economic Source Link` s on s.name=i.cc_economic_source
             where s.appointment=%s and p.docstatus<2 and p.is_return=0 limit 1 for update''', (doc.name,)):
             frappe.throw('La seduta è già collegata a una fattura: verifica la posizione contabile.')
         due = cents(doc.cc_price_snapshot)
-        if item['cents'] + previous.get(doc.name, 0) > due:
+        remaining = (remaining_by_session[doc.name] if remaining_by_session is not None
+                     else due - previous.get(doc.name, 0))
+        if item['cents'] > remaining:
             frappe.throw('L’incasso supera il residuo della seduta.')
-        if item['cents'] + previous.get(doc.name, 0) == due:
+        if item['cents'] == remaining:
             complete.append(doc)
     with internal_write('cc_operation_write'):
         frappe.get_doc({'doctype':'CC Operational Receipt', 'request_key':key, 'request_hash':fingerprint,

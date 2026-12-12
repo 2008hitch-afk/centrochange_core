@@ -606,6 +606,14 @@ async function mockApprovedReport(page: Page, rows: Record<string, unknown>[], c
     })}))
 }
 
+function billingPosition(rates=[44,39,44,39], paid=0, receipts: unknown[] = []) {
+  const sessions = rates.map((tariff,i)=>({appointment:'APP-'+(i+1), date:today, center:'CENTRO-A',
+    service:'Seduta sintetica', practitioner_name:'Dott.ssa Rossi', tariff, paid, remaining:tariff-paid,
+    invoiced:0, invoice:null, adjustments:0, allocation_pending:false}))
+  return {patient:'PAT-001', customer:'CUS-001', sessions, due_count:sessions.filter(r=>r.remaining>0).length,
+    due_total:sessions.reduce((a,r)=>a+r.remaining,0), receipts, methods:['Contanti','POS','Bonifico'], related_patients:[], unallocated_count:0}
+}
+
 async function mockApi(page: Page, writes: { method: string; body: Record<string, unknown>; headers: Record<string, string> }[] = [], financeAllowed = true, appointmentState: Partial<typeof appointment> = {}, bootState: Partial<typeof boot> = {}, agendaRows: typeof appointment[] | null = null, financeState: Partial<typeof financeBoot> = {}, opsAllowed = true) {
   await page.route('**/api/method/**', async route => {
     const req = route.request()
@@ -637,6 +645,13 @@ async function mockApi(page: Page, writes: { method: string; body: Record<string
     else if (method.endsWith('operations.reporting.sessions')) message = { appointments: [{ ...appointment, ...appointmentState, patient_first_name: 'Paziente', patient_last_name: 'Sintetico', practitioner_name: 'Dott.ssa Rossi', cc_service_label: 'Prima visita', mode_of_payment: 'POS' }], total: 1, truncated: false }
     else if (method.endsWith('finance.report_dashboard.professional')) message = { appointments: [], total: 0, cash_cents: 0, remaining_cents: 0 }
     else if (method.endsWith('finance.operational_receipts.center_records')) message = []
+    else if (method.endsWith('finance.economics.dashboard')) message={ totals:{ revenue:600,collected:400,operating_due:100,receivables:200,margin:300 },months:[],venues:[],limitations:[],documents:[{name:'INV-001',type:'Sales Invoice',label:'Centro A',measure:'revenue',date:today,amount:600}] }
+    else if (method.endsWith('finance.patient_reporting.payment_patients')) message={patients:boot.patients}
+    else if (method.endsWith('finance.patient_billing.position')) message=billingPosition()
+    else if (method.endsWith('finance.patient_billing.process')) message={invoice:body.action==='payment'?null:'INV-001',payments:['PAY-001'],receipts:['R1']}
+    else if (method.endsWith('finance.compensation.summary')) message={ can_write:true,supplier:'SUP-001', sessions:[{appointment:'APP-001',date:today,service:'Seduta sintetica',theoretical:25,authorized:0,remaining:25,paid:false}],totals:{performed:1,unpaid_sessions:1,paid_sessions:0,theoretical:25,authorized:0,suggested:0,deferred:25,billed:0,paid:0},statements:[],rules:[],invoice_options:[] }
+    else if (method.endsWith('finance.incoming.workspace')) message={rows:[{name:'XML-001',invoice_number:'SYN-001',issuer_name:'Fornitore di prova',state:'Needs Classification',supplier:'SUP-001',total:80}],has_more:false,shared_cost_centers:[],supplier_groups:[],payment_modes:['POS']}
+    else if (method.endsWith('finance.incoming.review_detail')) message={lines:[{description:'Visita sintetica',qty:1,rate:80}],tax_total:0,originals:[],payments:[]}
     else if (method.endsWith('finance.reporting.summary')) message = { totals: { revenue_net: 600, collected: 400, receivable_outstanding: 200, purchase_net: 250, payable_outstanding: 80, expected_compensation: 120, unresolved_expectations: 0, sessions: 4 }, sales_invoices: [], purchase_invoices: [], scope_note: 'Dati sintetici.' }
     else if (method.endsWith('finance.patient_reporting.patient_view')) message = new URL(req.url()).searchParams.has('key')
       ? { key: 'CUS-001', customer_label: 'Soggetto sintetico', state: 'Scaduto', counts: { sessions: 1, performed: 1 }, totals: { invoiced: 80, collected: 60, outstanding: 20, overdue: 20, open_invoices: 1 }, next_due_date: today, blocked: false, deferred: true, sessions: [{ name: 'APP-001', appointment_date: today, patient_label: 'Paziente Sintetico', cc_service_label: 'Prima visita', category: 'performed' }], invoices: [{ name: 'INV-001', posting_date: today, grand_total: 80 }], payments: [{ name: 'PAY-001', posting_date: today, collected_amount: 60 }], open_invoices: [{ name: 'INV-001', outstanding_amount: 20, original_due_date: today, effective_due_date: today, overdue: true }], scope_note: 'Dati sintetici.' }
@@ -648,10 +663,10 @@ async function mockApi(page: Page, writes: { method: string; body: Record<string
         : doctype === 'CC Professional Expectation' ? [{ name: 'EXPECT-001', appointment: 'APP-001', appointment_label: 'Seduta sintetica', practitioner: 'PR-001', state: 'SUSPENDED', amount: null, problem: 'Unpaid Threshold Exceeded' }]
         : doctype === 'CC Incoming Invoice' ? [{ name: 'XML-001', invoice_number: 'SYN-001', state: 'Needs Classification', supplier: 'SUP-001', total: 80, purchase_invoice: null }]
         : [{ name: 'INV-001', posting_date: today, customer: 'Cliente Sintetico', supplier: 'SUP-001', grand_total: 80, outstanding_amount: 20, docstatus: 1 }]
+      if (new URL(req.url()).searchParams.has('limit')) message = { rows:message,has_more:false }
     }
     else if (method.endsWith('finance.receivables.position')) message = { name: 'INV-001', docstatus: 1, total: 80, outstanding: 20, currency: 'EUR' }
     else if (method.endsWith('finance.receivables.candidates')) message = { candidates: [{ name: 'APP-001', patient: 'PAT-001' }], period: [today, today] }
-    else if (method.endsWith('finance.banking.candidates')) message = { state: 'Candidate', invoices: [{ name: 'INV-001', outstanding_amount: 20 }] }
     else if (method.endsWith('finance.admin_queue.list_items') || method.endsWith('finance.fiscal.records')) message = []
     else if (method.endsWith('operations.workspace.management_context')) message = { memberships: [{ user: 'synthetic@example.invalid', active: 1 }], users: [{ name: 'synthetic@example.invalid', full_name: 'Utente Sintetico' }], practitioners: boot.practitioners }
     else if (method.endsWith('security.audit_view.events')) message = { events: [{ name: 'AUDIT-001', event_type: 'APPOINTMENT_RESCHEDULED', actor: 'direzione@example.invalid', event_time: today + ' 12:00:00', reference_doctype: 'Patient Appointment', reference_name: 'APP-001', reason: 'Riprogrammazione sintetica', before_state: JSON.stringify({ appointment_time: '09:00:00' }), after_state: JSON.stringify({ appointment_time: '10:00:00' }) }], has_more: false, offset: 0 }
@@ -1223,7 +1238,7 @@ test('UAT alias demo: fattura e soggetto leggibili in Finanza, valore non censit
   await mockApi(page, [], true, {}, { demo_labels: { 'INV-001': 'Fattura paziente 1', 'Cliente Sintetico': 'Cliente 1', 'SUP-001': 'Fornitore 1' } } as Partial<typeof boot>)
   await page.goto('./')
   await openSection(page, 'Finanza')
-  await page.getByRole('tab', { name: 'Fatture pazienti' }).click()
+  await page.getByRole('tab', { name: 'Fatture emesse' }).click()
   await expect(page.locator('.finance-panel tbody')).toContainText('Fattura paziente 1')
   await expect(page.locator('.finance-panel tbody')).toContainText('Cliente 1')
   await expect(page.locator('.finance-panel tbody')).toContainText('80,00')
@@ -1231,14 +1246,13 @@ test('UAT alias demo: fattura e soggetto leggibili in Finanza, valore non censit
 
 test('UAT alias demo: Finanza sola distingue Patient e Customer con nome coincidente', async ({ page }) => {
   const demo_labels = { 'CUS-001': 'Cliente 1', 'Paziente Sintetico': 'Cliente 1', 'Patient::PAT-001': 'Paziente 1', 'PatientDisplay::Paziente Sintetico': 'Paziente 1' }
-  await mockApi(page, [], true, {}, {}, null, { demo_labels } as Partial<typeof financeBoot>, false)
-  await page.goto('./')
-  await expect(page.getByRole('button', { name: 'Pazienti', exact: true })).toHaveCount(0)
-  await page.getByRole('button', { name: 'Report dettagliati' }).click()
-  const drawer = page.getByRole('dialog', { name: 'Report dettagliati' })
-  await expect(drawer.locator('tbody')).toContainText('Cliente 1')
-  await drawer.locator('tbody tr').first().click()
-  await expect(drawer.getByText('Paziente Sintetico')).toBeVisible()
+  await mockApi(page, [], true, {}, {}, null, { demo_labels,can_write:false } as Partial<typeof financeBoot>, false)
+  await page.goto('./#Finanza')
+  await expect(page.getByRole('button', { name:'Pazienti',exact:true })).toHaveCount(0)
+  await expect(page.getByRole('tab',{name:'Incassi e crediti'})).toHaveCount(0)
+  await expect(page.getByRole('tab',{name:'Fatture emesse'})).toBeVisible()
+  await expect(page.getByRole('columnheader',{name:'Intestatario'})).toBeVisible()
+  await expect(page.locator('.finance-panel tbody')).toContainText('Cliente Sintetico')
 })
 
 test('schermate principali renderizzate e fotografate', async ({ page }, testInfo) => {
@@ -1433,7 +1447,7 @@ test('navigazione finanza, pazienti e report usa endpoint di dominio', async ({ 
   await expect(page.getByText('600,00 €')).toBeVisible()
   await expect(page.locator('.finance-panel .date-input').first()).toHaveValue(/\d{2}\/\d{2}\/\d{4}/)
   if (testInfo.project.name === 'desktop') await page.screenshot({ path: 'test-results/finance-desktop.png', fullPage: true })
-  await page.getByRole('tab', { name: 'Fatture pazienti' }).click()
+  await page.getByRole('tab', { name: 'Fatture emesse' }).click()
   await expect(page.getByText('INV-001')).toBeVisible()
   if (page.viewportSize()?.width && page.viewportSize()!.width < 760) await page.getByRole('button', { name: 'Apri menu' }).click()
   await page.getByRole('button', { name: 'Pazienti', exact: true }).click()
@@ -1443,45 +1457,30 @@ test('navigazione finanza, pazienti e report usa endpoint di dominio', async ({ 
   await expect(page.getByRole('heading', { name: 'Report' })).toBeVisible()
 })
 
-test('compensi: regola, cattura e confronto usano i contratti auditati', async ({ page }) => {
+test('compensi: condizioni e approvazione parziale su una prestazione non incassata', async ({ page }) => {
   const writes: { method: string; body: Record<string, unknown>; headers: Record<string, string> }[] = []
-  await mockApi(page, writes, true, {}, {}, null, { demo_labels: { 'ITEM-001': 'Servizio 1', 'RULE-001': 'Regola 1', 'INV-001': 'Fattura professionista 1', 'EXPECT-001': 'Atteso 1' } } as Partial<typeof financeBoot>)
-  await page.goto('./')
-  await openSection(page, 'Finanza')
-  await page.getByRole('tab', { name: 'Professionisti' }).click()
-  await page.getByRole('button', { name: 'Operazioni compensi' }).click()
-  let dialog = page.getByRole('dialog', { name: 'Economia professionisti' })
-  await chooseCombo(dialog, 'Professionista', 'PR-001')
-  await chooseCombo(dialog, 'Servizio', 'ITEM-001')
-  await dialog.getByRole('spinbutton', { name: 'Importo EUR' }).fill('40')
-  await dialog.getByRole('textbox', { name: 'Motivo' }).fill('Regola sintetica')
-  await dialog.getByRole('button', { name: 'Conferma' }).click()
-  await expect.poll(() => writes.find(w => w.method.endsWith('professional_economics.configure_rule'))).toBeTruthy()
-  const rule = writes.find(w => w.method.endsWith('professional_economics.configure_rule'))!
-  expect(rule.body).toMatchObject({ center: 'CENTRO-A', practitioner: 'PR-001', service_item: 'ITEM-001', basis: 'Fixed Amount', value: '40', currency: 'EUR' })
-  expect(rule.body.request_key).toMatch(/^[0-9a-f]{32}$/)
-  await expect(dialog).toHaveCount(0)
-
-  await page.getByRole('button', { name: 'Operazioni compensi' }).click()
-  dialog = page.getByRole('dialog', { name: 'Economia professionisti' })
-  await dialog.getByRole('combobox', { name: 'Operazione' }).selectOption('capture')
-  await chooseCombo(dialog, 'Fonte seduta', 'SOURCE-001')
-  await chooseCombo(dialog, 'Regola esplicita', 'RULE-001')
-  await dialog.getByRole('textbox', { name: 'Motivo' }).fill('Cattura sintetica')
-  await dialog.getByRole('button', { name: 'Conferma' }).click()
-  await expect.poll(() => writes.find(w => w.method.endsWith('professional_economics.capture'))).toBeTruthy()
-  expect(writes.find(w => w.method.endsWith('professional_economics.capture'))!.body).toMatchObject({ source: 'SOURCE-001', rule: 'RULE-001' })
-  await expect(dialog).toHaveCount(0)
-
-  await page.getByRole('button', { name: 'Operazioni compensi' }).click()
-  dialog = page.getByRole('dialog', { name: 'Economia professionisti' })
-  await dialog.getByRole('combobox', { name: 'Operazione' }).selectOption('compare')
-  await chooseCombo(dialog, 'Fattura fornitore contabilizzata', 'INV-001')
-  await dialog.getByRole('listbox', { name: 'Snapshot distinti delle sedute' }).selectOption('EXPECT-001')
-  await dialog.getByRole('textbox', { name: 'Motivo' }).fill('Confronto sintetico')
-  await dialog.getByRole('button', { name: 'Conferma' }).click()
-  await expect.poll(() => writes.find(w => w.method.endsWith('professional_economics.compare'))).toBeTruthy()
-  expect(writes.find(w => w.method.endsWith('professional_economics.compare'))!.body).toMatchObject({ purchase_invoice: 'INV-001', expectations: ['EXPECT-001'] })
+  await mockApi(page,writes)
+  await page.goto('./#Finanza')
+  await page.getByRole('tab',{name:'Compensi professionisti'}).click()
+  await chooseCombo(page,'Professionista','PR-001')
+  await page.getByRole('button',{name:'Nuova condizione'}).click()
+  const rule=page.getByRole('dialog',{name:'Nuova condizione economica'})
+  await rule.getByRole('combobox',{name:'Servizio',exact:true}).selectOption('ITEM-001')
+  await rule.getByLabel('Compenso per seduta (€)').fill('40')
+  await rule.getByLabel('Motivazione').fill('Tariffa sintetica')
+  await rule.getByRole('button',{name:'Salva condizione'}).click()
+  await expect(rule).toHaveCount(0)
+  expect(writes.find(w=>w.method.endsWith('professional_economics.configure_rule'))?.body).toMatchObject({center:'CENTRO-A',practitioner:'PR-001',service_item:'ITEM-001',value:'40'})
+  await page.getByRole('checkbox',{name:'Seleziona seduta APP-001'}).check()
+  await page.getByRole('button',{name:'Autorizza selezione'}).click()
+  const auth=page.getByRole('dialog',{name:'Autorizza compensi'})
+  await auth.getByRole('spinbutton',{name:'Importo (€)'}).fill('10')
+  await auth.getByLabel('Motivazione della decisione').fill('Liquidazione parziale')
+  await auth.getByRole('button',{name:'Conferma autorizzazione'}).click()
+  await expect(auth).toHaveCount(0)
+  const decision=writes.find(w=>w.method.endsWith('compensation.decide'))!
+  expect(decision.body).toMatchObject({action:'Authorize',lines:[{appointment:'APP-001',amount:'10',adjustment:'0'}]})
+  expect(decision.headers['x-frappe-csrf-token']).toBe('synthetic-test-token')
 })
 
 test('assegnazione paziente usa il servizio di sicurezza con motivo e CSRF', async ({ page }) => {
@@ -1525,44 +1524,35 @@ test('emissione pacchetto usa modello autorizzato e centro corrente', async ({ p
 
 test('XML ricevuto: classificazione esplicita prepara bozza tramite servizio di dominio', async ({ page }, testInfo) => {
   const writes: { method: string; body: Record<string, unknown>; headers: Record<string, string> }[] = []
-  await mockApi(page, writes)
-  await page.goto('./')
-  await openSection(page, 'Finanza')
-  await page.getByRole('tab', { name: 'XML ricevuti' }).click()
-  await page.getByRole('row', { name: /SYN-001/ }).click()
-  const drawer = page.getByRole('dialog', { name: 'SYN-001' })
-  await drawer.getByRole('button', { name: 'Classifica e prepara' }).click()
-  await chooseCombo(drawer, /Voce 1/, 'ITEM-001')
-  await chooseCombo(drawer, 'Conto costo', 'EXP-001')
-  await drawer.screenshot({ path: `test-results/${testInfo.project.name}-xml-classification.png` })
-  await drawer.getByRole('textbox', { name: 'Motivo' }).fill('Classificazione sintetica')
-  await drawer.getByRole('button', { name: 'Conferma operazione' }).click()
-  await expect.poll(() => writes.find(w => w.method.endsWith('finance.incoming.draft'))).toBeTruthy()
-  const write = writes.find(w => w.method.endsWith('finance.incoming.draft'))!
-  expect(write.body).toMatchObject({ name: 'XML-001', items: ['ITEM-001'], expense_account: 'EXP-001', tax_account: null, reason: 'Classificazione sintetica' })
-  expect(write.body.request_key).toMatch(/^[0-9a-f]{32}$/)
-  expect(write.headers['x-frappe-csrf-token']).toBe('synthetic-test-token')
+  await mockApi(page,writes)
+  await page.goto('./#Finanza')
+  await page.getByRole('tab',{name:'Fatture ricevute'}).click()
+  await page.getByRole('button',{name:'SYN-001'}).click()
+  await page.getByRole('button',{name:'Prepara bozza'}).click()
+  const dialog=page.getByRole('dialog',{name:'Prepara bozza'})
+  await chooseCombo(dialog,'Visita sintetica','ITEM-001')
+  await chooseCombo(dialog,'Categoria di spesa','EXP-001')
+  await dialog.getByLabel('Motivo dell’operazione').fill('Classificazione sintetica')
+  await dialog.screenshot({path:testInfo.outputPath('classificazione-fattura.png')})
+  await dialog.getByRole('button',{name:'Conferma',exact:true}).click()
+  await expect.poll(()=>writes.find(w=>w.method.endsWith('finance.incoming.draft'))).toBeTruthy()
+  const entry=writes.find(w=>w.method.endsWith('finance.incoming.draft'))!
+  expect(entry.body).toMatchObject({name:'XML-001',items:['ITEM-001'],expense_account:'EXP-001',reason:'Classificazione sintetica'})
+  expect(entry.headers['x-frappe-csrf-token']).toBe('synthetic-test-token')
+  expect(writes.some(w=>w.method.endsWith('incoming.submit'))).toBeFalsy()
 })
 
-test('report dettagliati separa soggetto fiscale e professionista', async ({ page }, testInfo) => {
+test('report economici collega le misure ai documenti e filtra per professionista', async ({ page }, testInfo) => {
   await mockApi(page)
-  await page.goto('./')
-  await openSection(page, 'Finanza')
-  await page.getByRole('button', { name: 'Report dettagliati' }).click()
-  const drawer = page.getByRole('dialog', { name: 'Report dettagliati' })
-  await expect(drawer.getByText('Soggetto sintetico')).toBeVisible()
-  await drawer.getByRole('row', { name: /Soggetto sintetico/ }).click()
-  await expect(drawer.getByText('Fatturato')).toBeVisible()
-  await expect(drawer.getByText('PAY-001')).toBeVisible()
-  await expect(drawer.getByRole('heading', { name: 'Fatture aperte, posizione corrente' })).toBeVisible()
-  await expect(drawer.getByText('Scadenza differita')).toBeVisible()
-  await drawer.screenshot({ path: `test-results/${testInfo.project.name}-finance-report.png` })
-  await drawer.getByRole('button', { name: 'Professionisti' }).click()
-  await drawer.getByRole('combobox', { name: 'Professionista' }).selectOption('PR-001')
-  await expect(drawer.getByText('Confronti atteso e ricevuto')).toBeVisible()
-  await expect(drawer.getByRole('heading', { name: 'Compensi attesi' })).toBeVisible()
-  await expect(drawer.getByText('PUR-001')).toBeVisible()
-  await expect(drawer.getByText('40,00').first()).toBeVisible()
+  await page.goto('./#Finanza')
+  await page.getByRole('tab',{name:'Report economici'}).click()
+  await expect(page.getByRole('heading',{name:'Documenti sorgente'})).toBeVisible()
+  await expect(page.getByRole('row',{name:/INV-001/})).toContainText('600,00')
+  const query=page.waitForRequest(r=>r.url().includes('finance.economics.dashboard') && new URL(r.url()).searchParams.get('practitioner')==='PR-001')
+  await page.getByRole('combobox',{name:'Professionista'}).selectOption('PR-001')
+  await query
+  await expect(page.getByRole('heading',{name:'Confronto sedi'})).toBeVisible()
+  await page.screenshot({path:testInfo.outputPath('report-economico.png'),fullPage:true})
 })
 
 test('mobile: menu, Agenda e Finanza senza overflow orizzontale', async ({ page }, testInfo) => {
@@ -1812,39 +1802,44 @@ test('data italiana non valida blocca prenotazione e ISO valido raggiunge API', 
 
 test('pagamento fattura invoca servizio ERPNext con CSRF e chiave idempotente', async ({ page }) => {
   const writes: { method: string; body: Record<string, unknown>; headers: Record<string, string> }[] = []
-  await mockApi(page, writes)
+  await mockApi(page,writes)
   await page.goto('./#Finanza')
-  await expect(page.getByRole('heading', { name: 'Finanza' })).toBeVisible()
-  await page.getByRole('tab', { name: 'Fatture pazienti' }).click()
-  await page.getByText('INV-001').click()
-  const drawer = page.getByRole('dialog', { name: 'INV-001' })
-  await drawer.getByRole('button', { name: 'Registra pagamento' }).click()
-  await drawer.getByRole('textbox', { name: 'Motivo' }).fill('Pagamento sintetico')
-  await drawer.getByRole('button', { name: 'Conferma operazione' }).click()
-  await expect.poll(() => writes.some(w => w.method.endsWith('finance.receivables.pay'))).toBe(true)
-  const payment = writes.find(w => w.method.endsWith('finance.receivables.pay'))!
-  expect(payment.body.name).toBe('INV-001')
-  expect(payment.body.request_key).toMatch(/^[a-f0-9]{32}$/)
-  expect(payment.headers['x-frappe-csrf-token']).toBe('synthetic-test-token')
+  await page.getByRole('tab',{name:'Incassi e crediti'}).click()
+  await chooseCombo(page,'Paziente','PAT-001')
+  const panel=page.getByRole('region',{name:'Incassi e crediti del paziente'})
+  await expect(panel).toContainText('4 sedute da saldare · 166,00')
+  for(const name of ['APP-1','APP-2','APP-3','APP-4'])await panel.getByLabel('Seleziona '+name).check()
+  await panel.getByLabel('Operazione').selectOption('payment')
+  await panel.getByLabel('Metodo di pagamento').selectOption('POS')
+  await panel.getByLabel('Causale').fill('Collaudo sintetico')
+  await panel.getByRole('button',{name:'Registra pagamento',exact:true}).click()
+  await expect.poll(()=>writes.some(w=>w.method.endsWith('patient_billing.process'))).toBeTruthy()
+  const call=writes.find(w=>w.method.endsWith('patient_billing.process'))!
+  expect(call.body).toMatchObject({action:'payment',patient:'PAT-001',appointments:['APP-1','APP-2','APP-3','APP-4'],mode_of_payment:'POS'})
+  expect(call.body.request_key).toMatch(/^[a-f0-9]{32}$/)
+  expect(call.body.posting_date).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+  expect(call.headers['x-frappe-csrf-token']).toBe('synthetic-test-token')
 })
 
-test('nuova fattura usa bridge economico e bozza ERPNext con date canoniche', async ({ page }) => {
+test('quattro sedute cumulative da 166 euro richiedono un solo pagamento con fattura e data canonica', async ({ page }) => {
   const writes: { method: string; body: Record<string, unknown>; headers: Record<string, string> }[] = []
-  await mockApi(page, writes)
+  await mockApi(page,writes)
   await page.goto('./#Finanza')
-  await expect(page.getByRole('heading', { name: 'Finanza' })).toBeVisible()
-  await page.getByRole('tab', { name: 'Fatture pazienti' }).click()
-  await page.getByRole('button', { name: 'Nuova operazione' }).click()
-  const dialog = page.getByRole('dialog', { name: 'Crea fattura paziente' })
-  await chooseCombo(dialog, 'Seduta da fatturare', 'APP-001')
-  await dialog.getByRole('textbox', { name: 'Motivo' }).fill('Fattura sintetica')
-  await dialog.getByRole('button', { name: 'Conferma', exact: true }).click()
-  await expect.poll(() => writes.filter(w => w.method.endsWith('finance.receivables.draft')).length).toBe(1)
-  expect(writes.map(w => w.method).filter(x => x.endsWith('finance.bridge.capture') || x.endsWith('finance.receivables.draft'))).toEqual(['centrochange_core.finance.bridge.capture', 'centrochange_core.finance.receivables.draft'])
-  const draft = writes.find(w => w.method.endsWith('finance.receivables.draft'))!
-  expect(draft.body.sources).toEqual(['SYNTHETIC-NEW'])
-  expect(draft.body.posting_date).toMatch(/^\d{4}-\d{2}-\d{2}$/)
-  expect(draft.body.request_key).toMatch(/^[a-f0-9]{32}$/)
+  await page.getByRole('tab',{name:'Incassi e crediti'}).click()
+  await chooseCombo(page,'Paziente','PAT-001')
+  const panel=page.getByRole('region',{name:'Incassi e crediti del paziente'})
+  await expect(panel).toContainText('4 sedute da saldare · 166,00')
+  for(const name of ['APP-1','APP-2','APP-3','APP-4'])await panel.getByLabel('Seleziona '+name).check()
+  await panel.getByLabel('Operazione').selectOption('payment_and_invoice')
+  await panel.getByLabel('Metodo di pagamento').selectOption('POS')
+  await panel.getByLabel('Causale').fill('Collaudo sintetico')
+  await panel.getByRole('button',{name:'Registra pagamento e genera fattura',exact:true}).click()
+  await expect.poll(()=>writes.some(w=>w.method.endsWith('patient_billing.process'))).toBeTruthy()
+  const call=writes.find(w=>w.method.endsWith('patient_billing.process'))!
+  expect(call.body).toMatchObject({action:'payment_and_invoice',patient:'PAT-001',appointments:['APP-1','APP-2','APP-3','APP-4'],mode_of_payment:'POS'})
+  expect(call.body.request_key).toMatch(/^[a-f0-9]{32}$/)
+  expect(call.body.posting_date).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+  expect(call.headers['x-frappe-csrf-token']).toBe('synthetic-test-token')
 })
 
 test('AUDIT-11 guest sceglie modalità, Direttore, slot 20 minuti gratuiti e prenota solo colloquio', async ({ page }, testInfo) => {
@@ -2914,43 +2909,35 @@ test('AUDIT-08: esportazione Report professionista rispetta filtro e validità d
   await expect(page.getByText(/Inserisci un periodo valido/)).toBeVisible()
 })
 
-test('ISSUE-156: card apre pagamenti e registra un importo parziale su due sedute', async ({ page }) => {
-  await mockApi(page)
-  let balance = 176
-  let posted: any = null
-  let corrected: any = null
-  await page.route('**/api/method/centrochange_core.finance.collections.position*', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ message: { blocked: false, debts: [
-    { doctype: 'Patient Appointment', name: 'APP-A', amount: balance === 176 ? 88 : 38, currency: 'EUR', appointment_date: '2026-10-01', due_date: '2026-10-01' },
-    { doctype: 'Patient Appointment', name: 'APP-B', amount: balance === 176 ? 88 : 38, currency: 'EUR', appointment_date: '2026-10-02', due_date: '2026-10-02' }
-  ] } }) }))
-  await page.route('**/api/method/centrochange_core.finance.operational_receipts.history*', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ message: posted ? [{ name:'R1', receipt_date:today, mode_of_payment:'POS', reversed:!!corrected, allocations:[{cents:5000,appointment:'APP-A',appointment_date:'2026-10-01',service_label:'Seduta sintetica',session:{name:'APP-A',appointment_date:'2026-10-01',appointment_time:'09:00',practitioner:'PR-001',cc_service_label:'Seduta sintetica'}},{cents:5000,appointment:'APP-B'}] }, ...(corrected ? [{name:'R2',receipt_date:today,mode_of_payment:'POS',allocations:[{cents:-5000,reversal_of:'R1'},{cents:-5000,reversal_of:'R1'}]}] : [])] : [] }) }))
-  await page.route('**/api/method/centrochange_core.finance.operational_receipts.record', async route => { posted = route.request().postDataJSON(); balance = 76; await route.fulfill({ contentType:'application/json', body: JSON.stringify({ message: { name:'R1', replay:false } }) }) })
-  await page.route('**/api/method/centrochange_core.finance.operational_receipts.reverse', async route => { corrected = route.request().postDataJSON(); balance = 176; await route.fulfill({ contentType:'application/json', body: JSON.stringify({ message: { name:'R2', replay:false } }) }) })
+test('ISSUE-156: card apre pagamenti, registra un parziale e rettifica nella posizione paziente', async ({page})=>{
+  const writes:{method:string;body:Record<string,unknown>;headers:Record<string,string>}[]=[]
+  await mockApi(page,writes)
+  await page.route('**/api/method/centrochange_core.finance.patient_billing.position*',route=>{
+    const posted=writes.some(w=>w.method.endsWith('patient_billing.process'))
+    const reversed=writes.some(w=>w.method.endsWith('operational_receipts.reverse'))
+    const receipt={name:'R1',date:today,mode_of_payment:'POS',amount:100,center:'CENTRO-A',reason:'Incasso sintetico',allocations:[{appointment:'APP-1',appointment_date:today,service_label:'Seduta sintetica',cents:5000}],reversed}
+    return route.fulfill({json:{message:billingPosition([88,88],posted&&!reversed?50:0,posted?[receipt]:[])}})
+  })
   await page.goto('./#Agenda')
   await page.locator('.week-event').first().click()
-  await page.getByRole('button', { name: /Registra incasso \/ Apri situazione/ }).click()
-  const panel = page.locator('.patient-tab-payments')
-  await panel.getByRole('button', { name:'Registra incasso', exact:true }).click()
-  await panel.getByLabel(/Seduta del 01\/10\/2026/).fill('50')
-  await panel.getByLabel(/Seduta del 02\/10\/2026/).fill('50')
-  await panel.getByLabel('Metodo').selectOption({ index: 1 })
+  await page.getByRole('button',{name:/Registra incasso \/ Apri situazione/}).click()
+  const panel=page.getByRole('region',{name:'Incassi e crediti del paziente'})
+  for(const name of ['APP-1','APP-2']){
+    await panel.getByLabel('Seleziona '+name).check()
+    await panel.getByLabel('Importo '+name).fill('50')
+  }
+  await panel.getByLabel('Metodo di pagamento').selectOption('POS')
   await panel.getByLabel('Causale').fill('Incasso sintetico')
-  await panel.getByRole('button', { name:'Conferma incasso' }).click()
-  await expect(panel.getByText('Movimenti di pagamento')).toBeVisible()
-  await expect(panel).toContainText('76,00')
-  expect(posted.allocations).toEqual([{appointment:'APP-A',amount:'50'}, {appointment:'APP-B',amount:'50'}])
-  await panel.getByText('Visualizza', { exact:true }).first().click()
-  await expect(panel).toContainText('Carta POS')
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width)
-  await panel.getByRole('button', { name:'Rettifica incasso' }).click()
-  await expect(panel).toContainText('Non effettua un rimborso')
-  await panel.getByLabel('Motivo della rettifica').fill('Correzione di prova')
-  await panel.getByRole('button', { name:'Conferma rettifica' }).click()
-  await expect(panel).toContainText('Incasso rettificato')
-  await expect(panel).toContainText('176,00')
-  expect(corrected.receipt).toBe('R1')
-  await panel.getByRole('button', {name:'Vai alla seduta'}).first().click()
-  await expect(page.locator('.patient-appointment-detail')).toContainText('Seduta sintetica')
+  await panel.getByRole('button',{name:'Registra pagamento',exact:true}).click()
+  await expect(panel).toContainText('2 sedute da saldare · 76,00')
+  expect(writes.find(w=>w.method.endsWith('patient_billing.process'))?.body.allocations).toEqual([{appointment:'APP-1',amount:50},{appointment:'APP-2',amount:50}])
+  await panel.locator('details summary').click()
+  await panel.getByRole('button',{name:'Rettifica incasso'}).click()
+  await panel.getByLabel('Causale').fill('Rettifica sintetica')
+  await panel.getByRole('button',{name:'Conferma rettifica'}).click()
+  await expect(panel).toContainText('2 sedute da saldare · 176,00')
+  expect(writes.find(w=>w.method.endsWith('operational_receipts.reverse'))?.body.receipt).toBe('R1')
+
 })
 
 test('Notifiche Manager mostrano gli esiti pendenti per professionista senza dati paziente', async ({ page }) => {

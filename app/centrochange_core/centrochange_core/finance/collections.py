@@ -52,7 +52,9 @@ def _debts(patient,center):
         fields=['name','appointment_date','appointment_time','duration','cc_price_snapshot','cc_currency_snapshot','cc_service_label','cc_paid','cc_closure_state','cc_payment_terms_mode','cc_payment_agreed_date'])
     from centrochange_core.finance.operational_receipts import allocated
     amounts=allocated(patient,center)
-    debts=[]; seen=set()
+    from centrochange_core.finance.patient_billing import session_balances
+    balances = {s['appointment']:s for s in session_balances(patient,center)}
+    debts=[]; invoice_debts={}
     for row in rows:
         links=frappe.db.sql('''select distinct p.name,p.outstanding_amount,p.due_date,p.currency,p.customer
             from `tabSales Invoice` p join `tabSales Invoice Item` i on i.parent=p.name
@@ -60,13 +62,20 @@ def _debts(patient,center):
             where s.appointment=%s and p.docstatus=1 and p.is_return=0'''+(' for update' if frappe.flags.get('cc_permission_current_read') else ''),(row.name,),as_dict=True)
         if links:
             for invoice in links:
-                if invoice.name in seen or invoice.outstanding_amount<=0:
+                balance = balances.get(row.name)
+                if (not balance or balance['allocation_pending'] or balance['remaining'] <= 0
+                        or invoice.outstanding_amount <= 0):
                     continue
-                seen.add(invoice.name)
-                override=_deferred('Sales Invoice',invoice.name)
-                deadline=_end_date(override.due_date if override else invoice.due_date)
-                debts.append({'doctype':'Sales Invoice','name':invoice.name,'amount':invoice.outstanding_amount,
-                    'currency':invoice.currency,'original_due_date':invoice.due_date,'due_date':deadline.date(),'deadline':deadline,'override':override.name if override else None})
+                if invoice.name not in invoice_debts:
+                    override=_deferred('Sales Invoice',invoice.name)
+                    deadline=_end_date(override.due_date if override else invoice.due_date)
+                    debt={'doctype':'Sales Invoice','name':invoice.name,'amount':0,
+                        'currency':invoice.currency,'original_due_date':invoice.due_date,'due_date':deadline.date(),
+                        'deadline':deadline,'override':override.name if override else None}
+                    invoice_debts[invoice.name]=debt
+                    debts.append(debt)
+                record=invoice_debts[invoice.name]
+                record['amount']=frappe.utils.flt(record['amount']+balance['remaining'],2)
             # After posting, accounting balance is authoritative, including paid/credited originals.
             continue
         if row.cc_price_snapshot<=0 or row.cc_paid or row.cc_closure_state not in ('Closed','Auto Locked'):
