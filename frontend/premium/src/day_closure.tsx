@@ -350,7 +350,7 @@ export function DayClosureModal({
                                   <option value="">Seleziona metodo</option>
                                   {boot.payment_methods.map(p => (
                                     <option key={p} value={p}>
-                                      {paymentMethodLabel(p)}
+                                      {paymentMethodLabel(p, boot.payment_labels)}
                                     </option>
                                   ))}
                                 </select>

@@ -133,7 +133,7 @@ def _projection(doc, center):
         party_currency = paid_currency if doc.get('payment_type') == 'Receive' else received_currency if doc.get('payment_type') == 'Pay' else None
         data.update({'payment_type': doc.get('payment_type'), 'mode_of_payment': _safe_text(doc.get('mode_of_payment')),
                      'paid_currency': paid_currency, 'received_currency': received_currency, 'party_currency': party_currency,
-                     'reference_no': str(doc.get('reference_no') or ''),
+                     'reference_no': str(doc.get('reference_no') or '') if doc.get('reference_no') != doc.get('cc_operational_receipt') else '',
                      'reference_date': str(doc.get('reference_date')) if doc.get('reference_date') else None,
                      'paid_amount': doc.get('paid_amount'), 'received_amount': doc.get('received_amount'),
                      'unallocated_amount': doc.get('unallocated_amount'), 'references': []})

@@ -339,8 +339,10 @@ def bootstrap(center=None):
         if center in [eligible.center for eligible in doc.centers]:
             packages.append({**row,'label':frappe.db.get_value('CC Package Template',row.template,'title'),**_balance(row.name)})
     from centrochange_core.uat.display import operational_aliases
+    from centrochange_core.finance.catalog import public_methods
+    modes = public_methods(frappe.db.get_value('Branch', center, 'cc_company'))
     return {'center':center,'centers':available,'patients':patients,'practitioners':practitioners,'services':services,
-        'packages':packages,'payment_methods':current_rows('Mode of Payment',{'enabled':1},pluck='name'),'roles':roles(),'is_manager':is_manager(),
+        'packages':packages,'payment_methods':[m['name'] for m in modes], 'payment_labels':{m['name']:m['label'] for m in modes},'roles':roles(),'is_manager':is_manager(),
         'demo_labels':operational_aliases(center,patients,practitioners,services,packages,available,is_manager())}
 
 

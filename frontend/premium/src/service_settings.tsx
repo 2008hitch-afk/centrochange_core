@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Plus } from 'lucide-react'
-import { call, money } from './api'
+import { call, money, time } from './api'
 import { Button, Chip, Empty, Field, FormError, Heading, Modal, Time24Input, type Feedback } from './ui'
 import { demoText, serviceLabel } from './demo_labels'
 
@@ -94,9 +94,9 @@ export function ServiceSettings({sites=false,center,feedback,onSaved,onBack}:{si
     <FormError error={error}/>{!data&&!error&&<p role="status">Caricamento configurazione…</p>}{error&&<Button variant="secondary" onClick={()=>setRevision(n=>n+1)}>Riprova</Button>}
     {data&&<><section className="panel"><div className="schedule-grid">{sites?data.centers.map(c=><article className="schedule-card" key={c.name}>
       <Chip tone={c.active?'good':'neutral'}>{c.active?'Operativa':'Inattiva'}</Chip><h3>{optionName(c)}</h3>{c.address&&<p>{c.address}</p>}
-      {c.hours.map((h,i)=><p key={i}>{weekdays[h.weekday]} · {h.start}–{h.end}</p>)}{!c.hours.length&&<p>Orari da configurare</p>}
+      {c.hours.map((h,i)=><p key={i}>{weekdays[h.weekday]} · {time(h.start)}–{time(h.end)}</p>)}{!c.hours.length&&<p>Orari da configurare</p>}
       <Button variant="secondary" onClick={()=>setSite(c)}>Modifica sede</Button></article>):
-      data.services.map(s=><article className="schedule-card" key={s.name}><Chip tone={s.active?'good':'neutral'}>{s.active?'Attivo':'Inattivo'}</Chip><h3>{serviceName(s)}</h3><p>{s.duration} min · {money(s.price)}</p><p>{s.first_meeting?'Primo incontro pubblico':s.internal_visible?'Visibile in agenda':'Nascosto dalla prenotazione interna'}</p>{!s.first_meeting&&<Button variant="secondary" onClick={()=>setService(s)}>Modifica servizio</Button>}</article>)}</div>{!(sites?data.centers:data.services).length&&<Empty title={sites?'Nessuna sede configurata':'Nessun servizio configurato'}/>}</section>
+      data.services.map(s=><article className="schedule-card" key={s.name}><Chip tone={s.active?'good':'neutral'}>{s.active?'Attivo':'Inattivo'}</Chip><h3>{serviceName(s)}</h3><p>{s.duration} min · {s.price == null ? 'Prezzo da configurare' : money(s.price)}</p><p>{s.first_meeting?'Primo incontro pubblico':s.internal_visible?'Visibile in agenda':'Nascosto dalla prenotazione interna'}</p>{!s.first_meeting&&<Button variant="secondary" onClick={()=>setService(s)}>Modifica servizio</Button>}</article>)}</div>{!(sites?data.centers:data.services).length&&<Empty title={sites?'Nessuna sede configurata':'Nessun servizio configurato'}/>}</section>
       {sites&&<section className="panel"><div className="panel-toolbar"><h2>Sede di riferimento dei professionisti</h2></div><div className="schedule-grid">{data.practitioners.map(p=><article className="schedule-card" key={p.name}><h3>{optionName(p)}</h3><p>{data.centers.find(c=>c.name===p.center)?.label || 'Sede da assegnare'}</p><Button variant="secondary" disabled={!p.centers.length} onClick={()=>{setHome(p);setHomeSite(p.center || '');setHomeError('')}}>Cambia sede di riferimento</Button></article>)}</div></section>}
       {service&&<ServiceForm record={service} data={data} close={()=>setService(null)} done={done}/>}
       {site&&<SiteForm record={site} data={data} close={()=>setSite(null)} done={done}/>}

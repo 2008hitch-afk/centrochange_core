@@ -102,22 +102,10 @@ def bootstrap(center=None):
     users=current_rows('CC Center Membership',{'center':center,'active':1},pluck='user') if center else []
     practitioners=current_rows('Healthcare Practitioner',{'user_id':['in',users or ['']]},fields=['name','practitioner_name','supplier'])
     assignees=[u for u in users if allowed(u,True)]
-    payment_methods=[]
-    if center:
-        company=next((row.cc_company for row in scopes if row.name==center),None)
-        if company:
-            for mode in current_rows('Mode of Payment',{'enabled':1},fields=['name','type']):
-                matches=current_rows('Mode of Payment Account',{'parent':mode.name,'company':company},fields=['default_account'])
-                for mapping in matches:
-                    if not mapping.default_account:continue
-                    account=frappe.db.get_value('Account',mapping.default_account,['company','account_type','is_group','disabled','account_currency'],as_dict=True)
-                    currency=frappe.db.get_value('Company',company,'default_currency')
-                    if account and account.company==company and account.account_type in ('Bank','Cash') and not account.is_group and not account.disabled and account.account_currency in (None,'',currency):
-                        label=mode.name
-                        if mode.name.startswith('CC DEV PROFILE '):
-                            label={'Cash':'Contanti','Bank':'Bonifico','General':'Altro metodo'}.get(mode.type,'Metodo di pagamento')
-                        payment_methods.append({'name':mode.name,'type':mode.type,'label':label})
-                        break
+    from centrochange_core.finance import catalog
+    company = next((row.cc_company for row in scopes if row.name == center), None)
+    payment_methods = catalog.public_methods(company)
+    expense_categories = catalog.categories(company, is_manager()) if company and allowed(write=True) else []
     customers=masters('Customer',['name','customer_name'])
     suppliers=masters('Supplier',['name','supplier_name','tax_id'])
     items=_bounded('Item',{'disabled':0,'is_stock_item':0},['name','item_name','is_purchase_item','is_sales_item'])
@@ -131,7 +119,7 @@ def bootstrap(center=None):
         'customers':customers,'suppliers':suppliers,
         'accounts':masters('Account',['name','root_type','account_type','is_group','disabled','company']),
         'items':items,
-        'practitioners':practitioners,'assignees':assignees,'payment_methods':payment_methods,'unpaid_policy':professional_economics.POLICY,
+        'practitioners':practitioners,'assignees':assignees,'payment_methods':payment_methods,'expense_categories':expense_categories,'unpaid_policy':professional_economics.POLICY,
         'fiscal_verified':bool(frappe.db.get_single_value('CC Finance Settings','fiscal_configuration_verified')),'simulation_only':True,
         'demo_labels':demo_labels}
 

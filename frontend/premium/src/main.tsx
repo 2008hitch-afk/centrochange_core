@@ -42,20 +42,28 @@ function App() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [mobileOpen, setMobileOpen] = useState(false)
-  const [mobileViewport, setMobileViewport] = useState(() => window.matchMedia('(max-width: 760px)').matches)
+  const [mobileViewport, setMobileViewport] = useState(() => (document.getElementById('root')?.clientWidth ?? window.innerWidth) <= 760)
   const [loading, setLoading] = useState(true)
+  const [bootAttempt, setBootAttempt] = useState(0)
+  const [retryBoot, setRetryBoot] = useState(false)
   const [loggingOut, setLoggingOut] = useState(false)
   const [userMenuOpen, setUserMenuOpen] = useState(false)
+  const profile = useRef<HTMLDivElement>(null)
   const menuToggle = useRef<HTMLButtonElement>(null)
   const menuClose = useRef<HTMLButtonElement>(null)
   const sidebar = useRef<HTMLElement>(null)
   const hydratedCenter = useRef('')
 
   useEffect(() => {
-    const media = window.matchMedia('(max-width: 760px)')
-    const update = () => { setMobileViewport(media.matches); if (!media.matches) setMobileOpen(false) }
-    media.addEventListener('change', update)
-    return () => media.removeEventListener('change', update)
+    const element = document.getElementById('root')
+    if (!element) return
+    const resize = new ResizeObserver(([entry]) => {
+      const compact = entry.contentRect.width <= 760
+      setMobileViewport(compact)
+      if (!compact) setMobileOpen(false)
+    })
+    resize.observe(element)
+    return () => resize.disconnect()
   }, [])
 
   useEffect(() => {
@@ -71,17 +79,23 @@ function App() {
   useEffect(() => {
     if (center && hydratedCenter.current === center) { hydratedCenter.current = ''; return }
     let live = true
-    setLoading(true); setError(''); setBoot(null); setFinanceBoot(null)
+    setLoading(true); setRetryBoot(false); setError(''); setBoot(null); setFinanceBoot(null)
     Promise.allSettled([ops<Boot>('workspace.bootstrap', center ? { center } : {}), finance<FinanceBoot>('reporting.bootstrap', center ? { center } : {})]).then(([o, f]) => {
       if (!live) return
       if (o.status === 'fulfilled') setBoot(uiCapabilities(o.value))
       if (f.status === 'fulfilled') setFinanceBoot(f.value)
       if (!center) { const selected = o.status === 'fulfilled' ? o.value.center : f.status === 'fulfilled' ? f.value.center : ''; if (selected) { const url = new URL(location.href); url.searchParams.set('center', selected); history.replaceState(null, '', url); hydratedCenter.current = selected; setCenter(selected) } }
-      if (o.status === 'rejected' && f.status === 'rejected') setError('Nessuna area disponibile per questo account. Verifica assegnazione e ruolo.')
+      const unavailable = [o, f].some(result => result.status === 'rejected' && result.reason?.message !== 'Accesso negato. Verifica i permessi.')
+      if (unavailable) {
+        setError('Caricamento incompleto. Riprova per aggiornare le aree disponibili.')
+        setRetryBoot(true)
+      } else if (o.status === 'rejected' && f.status === 'rejected') {
+        setError('Nessuna area disponibile per questo account. Verifica assegnazione e ruolo.')
+      }
       setLoading(false)
     })
     return () => { live = false }
-  }, [center])
+  }, [center, bootAttempt])
   useEffect(() => {
     const onPopState = () => {
       const next = new URLSearchParams(location.search).get('center')
@@ -90,6 +104,23 @@ function App() {
     addEventListener('popstate', onPopState)
     return () => removeEventListener('popstate', onPopState)
   }, [center])
+  useEffect(() => {
+    if (!userMenuOpen) return
+    const dismiss = (event: PointerEvent) => {
+      if (!profile.current?.contains(event.target as Node)) setUserMenuOpen(false)
+    }
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      setUserMenuOpen(false)
+      profile.current?.querySelector('button')?.focus()
+    }
+    document.addEventListener('pointerdown', dismiss)
+    document.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('pointerdown', dismiss)
+      document.removeEventListener('keydown', escape)
+    }
+  }, [userMenuOpen])
   const roles = boot?.roles ?? []
   const available = allViews.filter(v => v === 'Report' ? !!boot || !!financeBoot : v === 'I miei compensi' ? roles.includes('CC Professional') : v === 'Finanza' ? !!financeBoot : v === 'Archivi' ? syntheticArchive ? (roles.includes('CC Manager') || !!financeBoot?.can_write) : (roles.includes('CC Manager') && !!boot) || !!financeBoot : v === 'Sedi' ? roles.includes('CC Manager') : v === 'Notifiche' ? roles.includes('CC Manager') || roles.includes('CC Professional') || roles.includes('CC Secretariat') : ['Gestione accessi', 'Registro modifiche'].includes(v) ? roles.includes('CC Manager') : !!boot)
   const isPureProfessional = roles.includes('CC Professional') && !roles.includes('CC Manager') && !roles.includes('CC Secretariat') && !financeBoot?.can_write
@@ -140,7 +171,7 @@ function App() {
     dispatchEvent(new HashChangeEvent('hashchange'))
     setView('Report')
   }
-  const feedback = (message: string, fail = false) => { if (fail) setError(message); else { setNotice(message); setError('') } }
+  const feedback = (message: string, fail = false) => { if (fail) { setNotice(''); setError(message) } else { setNotice(message); setError('') } }
   const refreshBoot = async () => { if (!center) return; const fresh = await ops<Boot>('workspace.bootstrap', { center }); setBoot(uiCapabilities(fresh)) }
   const changeCenter = (next: string) => { setAgendaScope(next); if (next === '*' || next === center) return; const url = new URL(location.href); url.searchParams.set('center', next); url.searchParams.delete('patient'); url.searchParams.delete('tab'); url.searchParams.delete('practitioner'); url.searchParams.delete('archive'); url.searchParams.delete('archive_record'); url.searchParams.delete('archive_kind'); history.replaceState(null, '', url); hydratedCenter.current = ''; setBoot(null); setFinanceBoot(null); setCenter(next) }
   const logout = async () => {
@@ -149,21 +180,21 @@ function App() {
     catch { feedback('Uscita non riuscita. Riprova.', true); setLoggingOut(false) }
   }
 
-  return <div className="app-shell">
+  return <div className="app-shell" data-compact={mobileViewport}>
     <a href="#main" className="skip-link" onClick={event => { event.preventDefault(); document.getElementById('main')?.focus() }}>Vai al contenuto</a>
     <aside ref={sidebar} className={`sidebar ${mobileOpen ? 'sidebar-open' : ''}`} aria-label="Navigazione principale" inert={mobileViewport && !mobileOpen} aria-hidden={mobileViewport && !mobileOpen}>
       <div className="brand"><img src={import.meta.env.BASE_URL + 'logo.webp'} alt="Centro Change" width="36" height="35" /><div><strong>centro<span>change</span></strong><small>AREA OPERATIVA</small></div><button ref={menuClose} className="icon-button sidebar-close" aria-label="Chiudi menu" onClick={() => { setMobileOpen(false); requestAnimationFrame(() => menuToggle.current?.focus()) }}><PanelLeftClose /></button></div>
       <div className="sidebar-label">AREA OPERATIVA</div>
-      <nav>{available.filter(v => !adminViews.includes(v)).map(v => <button key={v} className={`nav-item ${currentView === v ? 'active' : ''}`} aria-current={currentView === v ? 'page' : undefined} onClick={() => switchView(v)}>{icons[v]}<span>{v}</span>{v === 'Agenda' && <span className="nav-dot" />}</button>)}</nav>
-      {available.some(v => adminViews.includes(v)) && <><div className="sidebar-label section-gap">AMMINISTRAZIONE</div><nav>{available.filter(v => adminViews.includes(v)).map(v => <button key={v} className={`nav-item ${currentView === v ? 'active' : ''}`} aria-current={currentView === v ? 'page' : undefined} onClick={() => switchView(v)}>{icons[v]}<span>{v}</span></button>)}</nav></>}
+      <nav aria-label="Area operativa">{available.filter(v => !adminViews.includes(v)).map(v => <button key={v} className={`nav-item ${currentView === v ? 'active' : ''}`} aria-current={currentView === v ? 'page' : undefined} onClick={() => switchView(v)}>{icons[v]}<span>{v}</span>{currentView === v && <span aria-hidden="true" className="nav-dot" />}</button>)}</nav>
+      {available.some(v => adminViews.includes(v)) && <><div className="sidebar-label section-gap">AMMINISTRAZIONE</div><nav aria-label="Amministrazione">{available.filter(v => adminViews.includes(v)).map(v => <button key={v} className={`nav-item ${currentView === v ? 'active' : ''}`} aria-current={currentView === v ? 'page' : undefined} onClick={() => switchView(v)}>{icons[v]}<span>{v}</span>{currentView === v && <span aria-hidden="true" className="nav-dot" />}</button>)}</nav></>}
       <div className="sidebar-foot"><span className="sidebar-avatar">CC</span><div><strong>Centro Change</strong><small>Area riservata</small></div><button className="icon-button" title="Esci" aria-label="Esci" disabled={loggingOut} onClick={() => void logout()}><LogOut /></button></div>
     </aside>
     {mobileOpen && <button className="scrim" aria-label="Chiudi menu" onClick={() => { setMobileOpen(false); requestAnimationFrame(() => menuToggle.current?.focus()) }} />}
     <div className="workspace" inert={mobileViewport && mobileOpen}>
-      <header className="topbar"><button ref={menuToggle} className="icon-button menu-toggle" aria-label="Apri menu" aria-expanded={mobileOpen} onClick={() => setMobileOpen(true)}><Menu /></button><div className="breadcrumbs"><span>Area operativa</span><span className="breadcrumb-slash">/</span><strong>{currentView}</strong></div><div className="top-actions">{centers.length === 1 ? <div className="center-selector center-context" aria-label={`Sede operativa: ${centerName(centers[0])}`}><span className="center-badge">{centerName(centers[0])}</span></div> : centers.length > 1 ? <label className="center-selector"><span className="sr-only">{currentView==='Agenda'?'Sede agenda':'Centro'}</span><select value={currentView==='Agenda'?agendaScope:center} onChange={e => currentView === 'Agenda' ? setAgendaScope(e.target.value) : changeCenter(e.target.value)}>{currentView==='Agenda' && <option value="*">Tutte le sedi</option>}{centers.map(c => <option key={c.name} value={c.name}>{centerName(c)}</option>)}</select><ChevronDown /></label> : null}<div className="user-menu"><button className="top-avatar" aria-label="Menu utente" aria-expanded={userMenuOpen} onClick={() => setUserMenuOpen(open => !open)}>CC</button>{userMenuOpen && <div className="user-menu-panel"><strong>Centro Change</strong><span>Area riservata</span><button disabled={loggingOut} onClick={() => void logout()}><LogOut /> Esci</button></div>}</div></div></header>
+      <header className="topbar"><button ref={menuToggle} className="icon-button menu-toggle" aria-label="Apri menu" aria-expanded={mobileOpen} onClick={() => setMobileOpen(true)}><Menu /></button><div className="breadcrumbs"><span>Area operativa</span><span className="breadcrumb-slash">/</span><strong>{currentView}</strong></div><div className="top-actions">{centers.length === 1 ? <div className="center-selector center-context" aria-label={`Sede operativa: ${centerName(centers[0])}`}><span className="center-badge">{centerName(centers[0])}</span></div> : centers.length > 1 ? <label className="center-selector"><span className="sr-only">{currentView==='Agenda'?'Sede agenda':'Centro'}</span><select value={currentView==='Agenda'?agendaScope:center} onChange={e => currentView === 'Agenda' ? setAgendaScope(e.target.value) : changeCenter(e.target.value)}>{currentView==='Agenda' && <option value="*">Tutte le sedi</option>}{centers.map(c => <option key={c.name} value={c.name}>{centerName(c)}</option>)}</select><ChevronDown /></label> : null}<div className="user-menu" ref={profile} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setUserMenuOpen(false) }}><button className="top-avatar" aria-label="Menu utente" aria-expanded={userMenuOpen} onClick={() => setUserMenuOpen(open => !open)}>CC</button>{userMenuOpen && <div className="user-menu-panel"><strong>Centro Change</strong><span>Area riservata</span><button disabled={loggingOut} onClick={() => void logout()}><LogOut /> Esci</button></div>}</div></div></header>
       <main id="main" className="content" tabIndex={-1}>
-        {loading && <div className="loading-state" role="status"><div className="skeleton heading-skeleton" /><div className="skeleton wide-skeleton" /><div className="skeleton panel-skeleton" /></div>}
-        {error && <div className="alert error" role="alert"><span>{error}</span><button onClick={() => setError('')} aria-label="Chiudi errore"><X /></button></div>}
+        {loading && <div className="loading-state" role="status"><span className="sr-only">Caricamento in corso…</span><div className="skeleton heading-skeleton" /><div className="skeleton wide-skeleton" /><div className="skeleton panel-skeleton" /></div>}
+        {error && <div className="alert error" role="alert"><span>{error}</span>{retryBoot && <button className="retry-load" onClick={() => setBootAttempt(value => value + 1)}>Riprova</button>}<button onClick={() => setError('')} aria-label="Chiudi errore"><X /></button></div>}
         {notice && <div className="alert success" role="status"><span>{notice}</span><button onClick={() => setNotice('')} aria-label="Chiudi avviso"><X /></button></div>}
         {!loading && currentView === 'Agenda' && boot && <Agenda key={center} boot={boot} center={center} agendaCenter={centers.length>1 ? agendaScope : center} feedback={feedback} refreshBoot={refreshBoot} financeBoot={financeBoot} onOpenPatientPayments={openPatientPayments} />}
         {!loading && currentView === 'Pazienti' && boot && <Patients key={center} boot={boot} center={center} feedback={feedback} refreshBoot={refreshBoot} financeBoot={financeBoot} onOpenReport={openDetailedReports} />}

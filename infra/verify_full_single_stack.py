@@ -30,6 +30,7 @@ APPROVED_ADDED = {
     'centrochange_core/centro_change_core/doctype/cc_incoming_arrival/cc_incoming_arrival.json',
     'centrochange_core/centro_change_core/doctype/cc_incoming_arrival/cc_incoming_arrival.py',
     'centrochange_core/centro_change_core/print_format/centro_change_fattura_di_prova/centro_change_fattura_di_prova.json',
+    'centrochange_core/finance/catalog.py',
     'centrochange_core/finance/compensation.py',
     'centrochange_core/finance/compensation_acceptance.py',
     'centrochange_core/finance/economics.py',
@@ -41,7 +42,7 @@ APPROVED_ADDED = {
     'centrochange_core/finance/payable_source.py',
     'centrochange_core/finance/pec_adapter.py',
     'centrochange_core/finance/receipt_posting.py',
-    'centrochange_core/public/premium/style-Dv0dUOZ3.js',
+    'centrochange_core/public/premium/style-CfB-NIVD.js',
 }
 APPROVED_REMOVED = {
     'centrochange_core/finance/bank_trace_acceptance.py',
@@ -50,6 +51,7 @@ APPROVED_REMOVED = {
     'centrochange_core/public/premium/style-DH_FR32V.js',
 }
 REVIEWED_BACKEND_DELTAS = {
+    'centrochange_core/catalog.py',
     'centrochange_core/centro_change_core/doctype/cc_compensation_rule/cc_compensation_rule.json',
     'centrochange_core/centro_change_core/doctype/cc_finance_settings/cc_finance_settings.json',
     'centrochange_core/centro_change_core/doctype/cc_finance_settings/cc_finance_settings.py',
@@ -76,19 +78,25 @@ REVIEWED_BACKEND_DELTAS = {
     'centrochange_core/finance/reporting_acceptance.py',
     'centrochange_core/finance/threshold_acceptance.py',
     'centrochange_core/hooks.py',
+    'centrochange_core/operations/workspace.py',
+    'centrochange_core/public/css/login_v1.css',
     'centrochange_core/public/js/cc_desk_fragments.js',
+    'centrochange_core/public/js/login_v1.js',
+    'centrochange_core/public/premium/app.css',
     'centrochange_core/public/premium/app.js',
     'centrochange_core/public/premium/public.js',
     'centrochange_core/security/dev_acceptance.py',
     'centrochange_core/uat/demo.py',
     'centrochange_core/www/finanza.html',
     'centrochange_core/www/finanza.py',
+    'centrochange_core/www/premium.html',
+    'centrochange_core/www/premium.py',
     'centrochange_core/www/validazione.html',
 }
 ENDPOINT_MODULES = ('finance.operational_receipts', 'catalog', 'scoped_api', 'operations.profiles',
                     'service_settings', 'scheduling.agenda_slots', 'finance.payments', 'finance.documents',
                     'finance.collections', 'scheduling.booking', 'finance.patient_billing', 'finance.compensation',
-                    'finance.incoming', 'finance.economics', 'finance.invoice_settings')
+                    'finance.incoming', 'finance.economics', 'finance.invoice_settings', 'finance.catalog')
 
 
 def require(value, message):

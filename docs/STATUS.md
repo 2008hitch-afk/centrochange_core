@@ -2,7 +2,7 @@
 
 ## Ciclo economico
 
-La UAT pre-consegna esegue `ff2b168` sul Site unico. La localizzazione Italia di ERPNext gestisce i documenti in euro. La configurazione della società sintetica comprende identificativi fiscali, indirizzo, regime, modello imposte e metodo Contanti. Nel profilo di collaudo la lingua è italiana. [Identità e rollback](RUNTIME-BASELINE.md) · [Correzione alla stampa](https://github.com/2008hitch-afk/centrochange_core/pull/218).
+La release italiana di riferimento `ff2b168` è stata collaudata sul Site UAT unico. La [scheda di rilascio qualità Premium #220](https://github.com/2008hitch-afk/centrochange_core/issues/220) registra la revisione installata, i test per ruolo e il confronto con questa baseline. La localizzazione Italia di ERPNext gestisce i documenti in euro. La configurazione della società sintetica comprende identificativi fiscali, indirizzo, regime, modello imposte e metodo Contanti. Nel profilo di collaudo la lingua è italiana. [Identità e rollback](RUNTIME-BASELINE.md) · [Correzione alla stampa](https://github.com/2008hitch-afk/centrochange_core/pull/218).
 
 Nel percorso **Pazienti → Cerca per nome o codice → TEST Fattura Italia Cumulativa → Pagamenti** si consultano le quattro sedute da 44, 44, 39 e 39 euro. Il collaudo Premium su HTTPS ha registrato un incasso e una fattura cumulativa da 166 €, verificato il residuo zero e la variazione della dashboard. Sono state provate anche una fattura da 44 € pagata in due tranche e una nota di credito da 39 €. Il PDF e le schermate dimostrative sono allegati privati alla fattura. [Ricevuta UAT](https://github.com/2008hitch-afk/centrochange_core/issues/215#issuecomment-7655955726).
 

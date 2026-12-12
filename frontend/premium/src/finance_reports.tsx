@@ -235,7 +235,7 @@ export function FinanceReportsPage({
               setDetail(null)
             }}
           >
-            Per soggetto fiscale
+            Per intestatario
           </button>
           <button
             type="button"
@@ -255,7 +255,7 @@ export function FinanceReportsPage({
         <div className="detail-section">
           <h3>Ricerca paziente</h3>
           <p className="scope-note">
-            Cerca per nome, cognome o codice. Consulta le sedute da saldare, i debiti operativi e la posizione del soggetto fiscale intestatario.
+            Cerca il paziente per consultare le sedute da saldare e i pagamenti del suo intestatario.
           </p>
           <div style={{ maxWidth: 540, marginBottom: 16 }}>
             <Field label="Cerca paziente">
@@ -279,7 +279,7 @@ export function FinanceReportsPage({
                   rows={patientList as unknown as Row[]}
                   columns={[
                     { key: 'label', label: 'Paziente', render: v => <strong>{String(v)}</strong> },
-                    { key: 'customer_label', label: 'Soggetto fiscale intestatario', render: (v, r) => demoCustomer(r.customer, v) },
+                    { key: 'customer_label', label: 'Intestatario', render: (v, r) => demoCustomer(r.customer, v) },
                     { key: 'name', label: '', render: () => <ArrowRight size={16} /> },
                   ]}
                   onRow={r => setPatientId(String(r.name))}
@@ -298,15 +298,15 @@ export function FinanceReportsPage({
 
       {mode === 'customers' && !loading && !error && (
         <div className="detail-section">
-          <h3>Report cliente</h3>
-          <p className="scope-note">Situazione generale delle sedute e dei pagamenti dei clienti.</p>
+          <h3>Intestatari fiscali</h3>
+          <p className="scope-note">Sedute e pagamenti raggruppati per intestatario.</p>
           <div className="form-grid">
-            <Field label="Cerca cliente"><input type="search" value={customerSearch} onChange={event => setCustomerSearch(event.target.value)} placeholder="Tutti i clienti" /></Field>
-            <Field label="Clienti con sedute nello stato"><select value={paymentFilter} onChange={event => setPaymentFilter(event.target.value)}><option>Tutti</option><option>Saldata</option><option>Parziale</option><option>Da incassare</option></select></Field>
+            <Field label="Cerca intestatario"><input type="search" value={customerSearch} onChange={event => setCustomerSearch(event.target.value)} placeholder="Tutti gli intestatari" /></Field>
+            <Field label="Stato del pagamento"><select value={paymentFilter} onChange={event => setPaymentFilter(event.target.value)}><option>Tutti</option><option>Saldata</option><option>Parziale</option><option>Da incassare</option></select></Field>
           </div>
-          {paymentFilter !== 'Tutti' && <p className="scope-note">Il filtro seleziona i clienti che hanno almeno una seduta nello stato scelto; i totali restano riferiti all’intero cliente.</p>}
+          {paymentFilter !== 'Tutti' && <p className="scope-note">L’elenco include gli intestatari con almeno una seduta nello stato scelto. I totali comprendono tutte le loro sedute.</p>}
           <div className="finance-report-metrics">
-            <Metric label="Clienti visualizzati" value={String(customerRows.length)} />
+            <Metric label="Intestatari visualizzati" value={String(customerRows.length)} />
             <Metric label="Sedute nel periodo" value={String(customerMetrics.sessions)} tone="green" />
             <Metric label="Da incassare sulle sedute" value={customerMetrics.remainingKnown ? money(customerMetrics.remaining) : 'Da verificare'} tone="amber" />
             <Metric label="Incassi operativi nel periodo" value={customerMetrics.known ? money(customerMetrics.received) : 'Non disponibile'} tone="blue" />
@@ -315,11 +315,11 @@ export function FinanceReportsPage({
             <Metric label="Esiti da registrare" value={String(customerMetrics.pending)} />
           </div>
           <div className="report-approved-charts"><section className="customer-status-chart" aria-label="Situazione dei pagamenti"><h3>Situazione dei pagamenti</h3>{customerMetrics.states.every(item => item.count === 0) ? <p>Nessun dato nel periodo.</p> : customerMetrics.states.map(item => <div className="customer-chart-row" key={item.state}><span>{item.state}</span><div className="customer-chart-track"><span style={{ width: `${Math.round(100 * item.count / Math.max(1, customerMetrics.sessions))}%` }} /></div><strong>{item.count}</strong></div>)}</section><section className="customer-status-chart" aria-label="Situazione delle sedute"><h3>Situazione delle sedute</h3>{customerMetrics.sessions === 0 ? <p>Nessun dato nel periodo.</p> : [{label:"Svolte", count:customerMetrics.performed},{label:"Esito da registrare",count:customerMetrics.pending}].map(item => <div className="customer-chart-row" key={item.label}><span>{item.label}</span><div className="customer-chart-track"><span style={{width:`${Math.round(100 * item.count / customerMetrics.sessions)}%`}} /></div><strong>{item.count}</strong></div>)}</section></div>
-          <a className="button secondary" href={url('patient_reporting.patient_export', {center, start, end, payment_state: paymentFilter, customer_search: customerSearch})}><Download size={16} /> Esporta CSV clienti</a>
+          <a className="button secondary" href={url('patient_reporting.patient_export', {center, start, end, payment_state: paymentFilter, customer_search: customerSearch})}><Download size={16} /> Esporta CSV intestatari</a>
           <DataTable
             rows={customerRows}
             columns={[
-              { key: 'customer_label', label: 'Soggetto fiscale', render: (value, row) => demoCustomer(row.key, value) },
+              { key: 'customer_label', label: 'Intestatario', render: (value, row) => demoCustomer(row.key, value) },
               { key: 'patients', label: 'Pazienti collegati', render: v => (v as Array<{name:string; label:string}> ?? []).map(patient => demoPatient(patient.name, patient.label)).join(', ') || '—' },
               { key: 'counts', label: 'Sedute', render: v => String((v as Row | undefined)?.sessions ?? 0) },
               { key: 'state', label: 'Stato' },
@@ -370,7 +370,7 @@ export function FinanceReportsPage({
             </div>
             <h2>{patientList.find(p => p.name === patientId)?.label || patientId}</h2>
             <p className="scope-note">
-              Soggetto fiscale intestatario: <strong>{demoCustomer(detail.key, detail.customer_label ?? '—')}</strong>
+              Intestatario: <strong>{demoCustomer(detail.key, detail.customer_label ?? '—')}</strong>
             </p>
 
             <div className="finance-report-metrics">
@@ -402,7 +402,7 @@ export function FinanceReportsPage({
 
           <div className="detail-section">
             <div className="customer-fiscal-banner">
-              <strong>Soggetto fiscale intestatario: {demoCustomer(detail.key, detail.customer_label ?? '—')}</strong>
+              <strong>Intestatario: {demoCustomer(detail.key, detail.customer_label ?? '—')}</strong>
               <p>
                 Il residuo contabile, le fatture e gli incassi appartengono all'intestatario fiscale registrato (Customer) e non vengono suddivisi artificiosamente tra i singoli pazienti della famiglia.
               </p>
@@ -445,7 +445,7 @@ export function FinanceReportsPage({
             <Chip tone={String(detail.state ?? 'OK').includes('verificare') ? 'warn' : 'blue'}>
               {demoText(detail.state ?? 'Report')}
             </Chip>
-            <h2>{demoCustomer(detail.key, detail.customer_label ?? 'Dettaglio soggetto fiscale')}</h2>
+            <h2>{demoCustomer(detail.key, detail.customer_label ?? 'Dettaglio intestatario')}</h2>
             <div className="finance-report-metrics">
               <Metric label="Sedute del gruppo" value={String(counts?.sessions ?? 0)} />
               <Metric label="Svolte" value={String(counts?.performed ?? 0)} tone="green" />
@@ -510,7 +510,7 @@ export function FinanceReportsPage({
 
           <div className="detail-section">
             <a className="button secondary" href={exportHref}>
-              <Download size={16} /> Esporta CSV soggetto fiscale
+              <Download size={16} /> Esporta CSV intestatario
             </a>
           </div>
         </>

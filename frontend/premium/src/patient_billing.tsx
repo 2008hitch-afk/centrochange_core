@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { displayDate, finance, money, requestKey, romeToday } from './api'
-import { Button, DateInput, Field, FormError, type Feedback } from './ui'
+import { paymentMethodLabel } from './display_names'
+import { Button, Empty, Modal, DateInput, Field, FormError, type Feedback } from './ui'
 
 type Session = {
   appointment: string; date: string; center: string; service: string; practitioner_name: string
@@ -14,7 +15,7 @@ type Receipt = {
 }
 type Position = {
   patient: string; customer: string; sessions: Session[]; due_count: number; due_total: number; pending_posting_total?: number
-  receipts: Receipt[]; methods: string[]; related_patients: {name: string; label: string}[]; unallocated_count: number
+  receipts: Receipt[]; methods: string[]; payment_labels?: Record<string,string>; related_patients: {name: string; label: string}[]; unallocated_count: number
 }
 type Action = 'payment' | 'invoice' | 'payment_and_invoice'
 const actions: Record<Action, string> = { payment: 'Registra pagamento', invoice: 'Genera fattura', payment_and_invoice: 'Registra pagamento e genera fattura' }
@@ -119,7 +120,7 @@ export function PatientBilling({patient, center, canWrite, feedback, onChange}: 
       </tr>)}</tbody></table></div> : <p>Nessuna seduta da incassare.</p>}
     <h4>Storico incassi</h4>
     {data.receipts.length===0 && <p>Nessun incasso registrato.</p>}
-    {data.receipts.map(r=><details key={r.name}><summary>{displayDate(r.date)} · {r.mode_of_payment} · {r.amount===null ? 'Importo cumulativo in fattura' : money(r.amount)}{r.posting_pending?' · Da contabilizzare':''}{r.reversed ? ' · Stornato' : r.reversal_of?' · Rettifica':''}</summary>
+    {data.receipts.map(r=><details key={r.name}><summary>{displayDate(r.date)} · {paymentMethodLabel(r.mode_of_payment, data.payment_labels)} · {r.amount===null ? 'Importo cumulativo in fattura' : money(r.amount)}{r.posting_pending?' · Da contabilizzare':''}{r.reversed ? ' · Stornato' : r.reversal_of?' · Rettifica':''}</summary>
       <p>{r.reason} · {r.center}{r.payment && ' · '+r.payment}</p><ul>{r.allocations.map(a=><li key={a.appointment}>{displayDate(a.appointment_date)} · {a.service_label} · {money(a.cents/100)}</li>)}</ul>
       {canWrite&&r.posting_pending&&<Button variant="secondary" onClick={()=>{setPending(r);setReverse(null);setReason('')}}>Contabilizza incasso</Button>}
       {canWrite&&!r.native&&!r.reversed&&!r.reversal_of&&<Button variant="secondary" onClick={()=>{setPending(null);setReverse(r);setReason('')}}>Rettifica incasso</Button>}
@@ -128,7 +129,7 @@ export function PatientBilling({patient, center, canWrite, feedback, onChange}: 
       {pending ? <p>Contabilizzazione dell’incasso del {displayDate(pending.date)} · {money(pending.amount)}</p> : reverse ? <p>Rettifica dell’incasso del {displayDate(reverse.date)} · {money(reverse.amount)}</p> :
       <><Field label="Operazione"><select value={action} onChange={e=>setAction(e.target.value as Action)}>{Object.entries(actions).map(([v,label])=><option key={v} value={v}>{label}</option>)}</select></Field>
         <div className="form-grid"><Field label="Data documento"><DateInput value={date} onChange={setDate} required/></Field>
-        {payAction && <Field label="Metodo di pagamento"><select required value={mode} onChange={e=>setMode(e.target.value)}><option value="">Seleziona un metodo</option>{data.methods.map(m=><option key={m}>{m}</option>)}</select></Field>}</div>
+        {payAction && <Field label="Metodo di pagamento"><select required value={mode} onChange={e=>setMode(e.target.value)}><option value="">Seleziona un metodo</option>{data.methods.map(m=><option key={m} value={m}>{paymentMethodLabel(m, data.payment_labels)}</option>)}</select></Field>}</div>
         <p>{requirements.length} sedute selezionate{payAction&&' · Da incassare '+money(totalPaid)}</p></>}
       <Field label="Causale" required><input required value={reason} maxLength={2000} onChange={e=>setReason(e.target.value)}/></Field>
       <div className="form-actions"><Button type="submit" disabled={busy || !reason.trim() || (!reverse&&!pending&&!allowed)}>{pending?'Conferma contabilizzazione':reverse?'Conferma rettifica':actions[action]}</Button>
@@ -140,13 +141,14 @@ export function PatientBilling({patient, center, canWrite, feedback, onChange}: 
 
 
 type PaymentSettings = {
-  company: string; methods: {name:string; type:string; account:string|null}[]
+  company: string; methods: {name:string; type:string; account:string|null; label:string}[]
   accounts: {name:string; account_name:string; account_type:string}[]
 }
 export function PaymentConfiguration({feedback}: {feedback:Feedback; center?:string; boot?:unknown}) {
   const [data,setData]=useState<PaymentSettings|null>(null)
   const [error,setError]=useState('')
   const [method,setMethod]=useState('')
+  const [open,setOpen]=useState(false)
   const [newName,setNewName]=useState('')
   const [account,setAccount]=useState('')
   const [reason,setReason]=useState('')
@@ -168,19 +170,26 @@ export function PaymentConfiguration({feedback}: {feedback:Feedback; center?:str
     setBusy(true);setError('')
     try {
       await finance('patient_billing.configure_payment_mode',{...payload,request_key:retry.current.key},true)
-      feedback('Conto del metodo di pagamento salvato');setVersion(v=>v+1);setMethod('');setReason('');setAccount('');setNewName('')
+      feedback('Metodo di pagamento aggiornato.');setOpen(false);setVersion(v=>v+1);setMethod('');setReason('');setAccount('');setNewName('')
     } catch(e) {setError((e as Error).message)} finally {setBusy(false)}
   }
-  return <section className="panel"><h3>Metodi di pagamento</h3>{data&&<>
-    <p>{data.company}</p><dl>{data.methods.map(m=><div key={m.name}><dt>{m.name}</dt><dd>{m.account || 'Conto da configurare'}</dd></div>)}</dl>
-    <form onSubmit={e=>{e.preventDefault();void save()}}><div className="form-grid">
-      <Field label="Metodo"><select required value={method} onChange={e=>{setMethod(e.target.value);setAccount(data.methods.find(m=>m.name===e.target.value)?.account || '')}}>
-        <option value="">Seleziona metodo</option>{data.methods.map(m=><option key={m.name}>{m.name}</option>)}<option value="__new__">Nuovo metodo</option>
-      </select></Field>
-      {method==='__new__'&&<Field label="Nome metodo"><input required value={newName} maxLength={140} onChange={e=>setNewName(e.target.value)}/></Field>}
-      <Field label="Conto cassa o banca"><select required value={account} onChange={e=>setAccount(e.target.value)}><option value="">Seleziona conto</option>
-        {data.accounts.map(a=><option key={a.name} value={a.name}>{a.name}</option>)}</select></Field></div>
-      <Field label="Motivazione"><input required value={reason} onChange={e=>setReason(e.target.value)} maxLength={2000}/></Field>
-      <Button type="submit" disabled={busy || !reason.trim() || !method || !account}>Salva associazione</Button></form>
-    </>}<FormError error={error}/></section>
+  const selected = data?.methods.find(m=>m.name===method)
+  const accounts = (data?.accounts || []).filter(a=>!selected || !['Cash','Bank'].includes(selected.type) || a.account_type===selected.type)
+  const openForm = (name:string) => {
+    setMethod(name); setAccount(data?.methods.find(m=>m.name===name)?.account || '');setNewName('');setReason('');setError('');setOpen(true)
+  }
+  return <section className="panel finance-panel finance-settings"><div className="section-head"><h2>Metodi di pagamento</h2>
+    <Button variant="secondary" onClick={()=>openForm('')} disabled={!data}>Configura metodo</Button></div>
+    <FormError error={open?'':error}/>{!data && !error && <p role="status">Caricamento metodi…</p>}
+    {data && (data.methods.some(m=>m.account) ? <ul className="finance-catalog">{data.methods.filter(m=>m.account).map(m=><li key={m.name}>
+      <span>{m.label || paymentMethodLabel(m.name)}</span><Button variant="ghost" onClick={()=>openForm(m.name)} aria-label={'Modifica '+m.label}>Modifica</Button></li>)}</ul> : <Empty title="Nessun metodo configurato" detail="Configura un metodo per registrare incassi e pagamenti."/>)}
+    {open && data && <Modal title="Configura metodo di pagamento" onClose={()=>setOpen(false)}><form className="stack" onSubmit={e=>{e.preventDefault();void save()}}>
+      <Field label="Metodo" required><select required value={method} onChange={e=>{setMethod(e.target.value);setAccount(data.methods.find(m=>m.name===e.target.value)?.account || '')}}><option value="">Seleziona metodo</option>{data.methods.map(m=><option key={m.name} value={m.name}>{m.label || paymentMethodLabel(m.name)}</option>)}<option value="__new__">Altro metodo…</option></select></Field>
+      {method==='__new__' && <Field label="Nome del nuovo metodo" required><input required maxLength={100} value={newName} onChange={e=>setNewName(e.target.value)}/></Field>}
+      <Field label="Conto di destinazione" required><select required value={account} onChange={e=>setAccount(e.target.value)}><option value="">Seleziona conto</option>{accounts.map(a=><option key={a.name} value={a.name}>{a.account_name==='Cash'?'Cassa':a.account_name==='Bank'?'Banca':a.account_name}</option>)}</select></Field>
+      {method && !accounts.length && <p role="status">Manca un conto compatibile. Chiedi alla gestione di configurare il conto di destinazione.</p>}
+      <Field label="Motivazione" required><input required maxLength={2000} value={reason} onChange={e=>setReason(e.target.value)}/></Field>
+      <FormError error={error}/><Button type="submit" disabled={busy || !account || !method || !reason.trim() || (method==='__new__' && !newName.trim())}>Salva associazione</Button>
+    </form></Modal>}
+  </section>
 }

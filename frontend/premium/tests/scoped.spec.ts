@@ -11,7 +11,7 @@ async function mock(page: Page, writes: Write[], role = 'CC Manager') {
     Patient: [{ name: 'PAT-001', patient_name: 'Paziente Sintetico', first_name: 'Paziente', last_name: 'Sintetico', email: 'paziente@example.invalid', modified: 'v1' }],
     'Healthcare Practitioner': [{ name: 'PR-001', practitioner_name: 'Professionista Sintetico', first_name: 'Professionista', last_name: 'Sintetico', status: 'Active', modified: 'v1' }],
     Item: [{ name: 'ITEM-001', item_name: 'Visita sintetica', item_group: 'Services', stock_uom: 'Nos', modified: 'v1' }],
-    'Item Price': [{ name: 'PRICE-001', item_code: 'ITEM-001', price_list: 'Centro A', currency: 'EUR', price_list_rate: 80, valid_from: today, modified: 'v1' }],
+    'Item Price': [{ name: 'PRICE-001', item_code: 'ITEM-001', service_item_label: 'Visita sintetica', price_list: 'Centro A', currency: 'EUR', price_list_rate: 80, valid_from: today, modified: 'v1' }],
     'Appointment Type': [{ name: 'TYPE-001', appointment_type: 'Visita sintetica', default_duration: 60, cc_service_item: 'ITEM-001', modified: 'v1' }],
     'CC Center Service': [{ name: 'SERV-001', appointment_type: 'TYPE-001', center, enabled: 1, modified: 'v1' }],
     'CC Package Template': [{ name: 'PACK-001', title: 'Percorso sintetico', service_item: 'ITEM-001', units: 4, enabled: 1, modified: 'v1' }],
@@ -148,11 +148,22 @@ test('anteprima scorrevole e riferimento operazione integro', async ({ page }) =
   await expect(page.locator('.archive-detail-page')).toContainText('CC-HTTP-UAT0000001-ref')
 })
 
+test('Tariffe mostra il servizio per nome nella lista e nel dettaglio', async ({ page }) => {
+  await mock(page, [])
+  await openArchives(page)
+  await page.getByRole('navigation', { name: 'Tipi di archivio' }).getByRole('button', { name: 'Tariffe' }).click()
+  const row = page.getByRole('row', { name: /Visita sintetica/ })
+  await expect(row).not.toContainText('ITEM-001')
+  await row.click()
+  await expect(page.getByRole('heading', { name: 'Visita sintetica', exact: true })).toBeVisible()
+  await expect(page.locator('.archive-detail-page')).not.toContainText('ITEM-001')
+})
+
 test('API catalogo: 8 liste, dettaglio, salvataggio con CSRF e anteprima stampa', async ({ page }, testInfo) => {
   const writes: Write[] = []
   await mock(page, writes)
   await openArchives(page)
-  for (const name of ['Articoli', 'Tariffe', 'Tipi seduta', 'Servizi del centro', 'Modelli pacchetto', 'Fatture pazienti', 'Fatture professionisti', 'Pagamenti']) {
+  for (const name of ['Articoli', 'Tariffe', 'Tipi seduta', 'Servizi del centro', 'Modelli pacchetto', 'Fatture pazienti', 'Fatture ricevute', 'Pagamenti']) {
     await page.getByRole('navigation', { name: 'Tipi di archivio' }).getByRole('button', { name, exact: true }).click()
     await expect(page.locator('.archive-panel tbody tr')).toHaveCount(1)
     await page.locator('.archive-panel tbody tr').first().click()
@@ -328,7 +339,7 @@ test('API scoped: archivi finanziari paginazione server-side oltre 500 record e 
   })
   await openArchives(page)
   const nav = page.getByRole('navigation', { name: 'Tipi di archivio' })
-  for (const label of ['Fatture pazienti', 'Fatture professionisti', 'Pagamenti']) {
+  for (const label of ['Fatture pazienti', 'Fatture ricevute', 'Pagamenti']) {
     await nav.getByRole('button', { name: label, exact: true }).click()
     await expect(page.getByRole('button', { name: 'Carica altri' })).toBeVisible()
     await page.getByRole('button', { name: 'Carica altri' }).click()
