@@ -59,7 +59,7 @@ for name in ('Marco','Francesca'):
   frappe.set_user('Guest')
   slots=available_slots(name,str(date),mode)['slots'];assert slots,(name,mode)
   slot=slots[0];key='clone-'+name+'-'+mode
-  args={'route':name,'mode':mode,'first_name':'Test','last_name':'Sintetico','email':key.lower()+'@example.invalid','sex':'Other','appointment_date':slot['date'],'appointment_time':slot['time'],'request_key':key}
+  args={'route':name,'mode':mode,'first_name':'Test','last_name':'Sintetico','email':key.lower()+'@example.invalid','appointment_date':slot['date'],'appointment_time':slot['time'],'request_key':key}
   first=first_meeting(**args);second=first_meeting(**args);assert first['name']==second['name'] and second['replay']
   frappe.set_user('Administrator')
   ap=frappe.get_doc('Patient Appointment',first['name']);assert ap.practitioner==ids[name][0] and float(ap.duration)==20 and float(ap.cc_price_snapshot)==0

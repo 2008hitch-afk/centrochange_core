@@ -532,6 +532,7 @@ test('AUDIT-02 polish: nomi disponibili, fallback trasparenti e ricerca A/B senz
       practitioners: inB ? [professionalB, professionalC] : [professionalA],
       demo_labels: inB ? {} : { [centers[0].name]: 'Centro A', [sessionA.cc_service_label]: 'Servizio 1' }
     }
+    else if (url.pathname.endsWith('workspace.agenda_slots')) message = {slots:[]}
     else if (url.pathname.endsWith('workspace.agenda')) message = { appointments: inB ? [] : [sessionA], truncated: false }
     else if (url.pathname.endsWith('workspace.patient_search')) message = {
       patients: [inB ? patientB : patientA], truncated: false
@@ -547,7 +548,9 @@ test('AUDIT-02 polish: nomi disponibili, fallback trasparenti e ricerca A/B senz
   await page.goto('./')
   await expect(page).toHaveTitle(/Centro Change/)
   const selector = page.locator('.center-selector select')
-  await expect(selector.locator('option').first()).toHaveText('Centro A')
+  await expect(selector.locator('option').first()).toHaveText('Tutte le sedi')
+  await selector.selectOption(centers[0].name)
+  await expect(selector.locator('option').nth(1)).toHaveText('Centro A')
   await expect(selector.locator('option').last()).toHaveText('Centro di prova B')
   await expect(page.locator('.week-professional strong')).toHaveText('Dott.ssa Maria Rossi')
   await expect(page.locator('.week-row')).toHaveAttribute('data-practitioner', professionalA.name)
@@ -613,6 +616,7 @@ async function mockApi(page: Page, writes: { method: string; body: Record<string
     let status = 200
     if (method.endsWith('operations.workspace.bootstrap')) { if (opsAllowed) message = { ...boot, ...bootState }; else status = 403 }
     else if (method.endsWith('finance.reporting.bootstrap')) { if (financeAllowed) message = { ...financeBoot, ...financeState }; else status = 403 }
+    else if (method.endsWith('operations.workspace.agenda_slots')) message = { slots:[] }
     else if (method.endsWith('operations.workspace.agenda')) message = { appointments: agendaRows ?? [{ ...appointment, ...appointmentState }], truncated: false }
     else if (method.endsWith('operations.profiles.practitioners')) {
       const search = (new URL(req.url()).searchParams.get('search') ?? '').toLocaleLowerCase('it-IT')
@@ -763,6 +767,204 @@ test('archivio nascosto a ruolo senza facoltà amministrativa', async ({ page })
   await expect(page.getByRole('button', { name: 'Archivi', exact: true })).toHaveCount(0)
 })
 
+test('211 agenda multisede mantiene colori, geometria e contesto di ogni slot',async({page},info)=>{
+  const sites=[...boot.centers,{name:'CENTRO-B',branch:'Sede Sud'}]
+  const services=[
+    {...boot.services[0],name:'TYPE44',cc_service_label:'Seduta ordinaria',cc_price_snapshot:44,duration:45},
+    {...boot.services[0],name:'TYPE39',cc_service_label:'Seduta interna',cc_price_snapshot:39,duration:45}
+  ]
+  const monday=new Date(today+'T12:00:00Z')
+  monday.setUTCDate(monday.getUTCDate()-(monday.getUTCDay()+6)%7)
+  const day=(offset:number)=>new Date(+monday+86_400_000*offset).toISOString().slice(0,10)
+  const appointments=[
+    {...appointment,appointment_type:'TYPE44',cc_service_color:'#4a965a',cc_service_label:'Seduta ordinaria',cc_performed:1},
+    {...appointment,name:'APP-2',cc_center:'CENTRO-B',appointment_type:'TYPE39',cc_service_color:'#dc75a4',cc_service_label:'Seduta interna',appointment_time:'15:00:00',status:'Cancelled'}
+  ]
+  await mockApi(page)
+  await page.route('**/api/method/centrochange_core.operations.workspace.bootstrap*',route=>{
+    const center=new URL(route.request().url()).searchParams.get('center') || 'CENTRO-A'
+    return route.fulfill({json:{message:{...boot,center,centers:sites,services}}})
+  })
+  await page.route('**/api/method/centrochange_core.operations.workspace.agenda?*',route=>{
+    const center=new URL(route.request().url()).searchParams.get('center')
+    return route.fulfill({json:{message:{appointments:appointments.filter(a=>center==='*'||a.cc_center===center),truncated:false,practitioners:[{...boot.practitioners[0],centers:sites.map(c=>c.name).filter(s=>center==='*'||s===center)}]}}})
+  })
+  await page.route('**/api/method/centrochange_core.operations.workspace.agenda_slots*',route=>{
+    const center=new URL(route.request().url()).searchParams.get('center')
+    const slots=['10:00','10:45'].map(appointment_time=>({center:'CENTRO-B',practitioner:'PR-001',appointment_date:day(5),appointment_time,services:['TYPE39']}))
+    return route.fulfill({json:{message:{slots:center==='CENTRO-A'?[]:slots}}})
+  })
+  await page.route('**/api/method/centrochange_core.operations.workspace.schedules*',route=>route.fulfill({json:{message:[{practitioner:'PR-001',time_slots:[{day:'Monday'},{day:'Saturday'}],absences:[{start_date:day(6),end_date:day(6)}]}]}}))
+  await page.goto('./#Agenda')
+  const siteFilter=page.getByRole('combobox',{name:'Sede agenda'})
+  await expect(siteFilter).toHaveValue('*')
+  const row=page.locator('.week-row[data-center="CENTRO-B"]')
+  await expect(row.locator('.week-add')).toHaveCount(2)
+  await expect(row.locator('.week-cell').nth(6)).toContainText('Assenza registrata')
+  await expect(row.locator('.week-cell').nth(6).locator('.week-add')).toHaveCount(0)
+  const geometry=await row.evaluate(el=>{
+    const times=[...el.querySelectorAll('.week-sessions')].map(e=>e.getBoundingClientRect().top)
+    const cell=el.querySelector('.week-slot')!.getBoundingClientRect(), plus=el.querySelector('.week-add')!.getBoundingClientRect()
+    return {delta:Math.max(...times)-Math.min(...times),right:cell.right-plus.right,bottom:cell.bottom-plus.bottom,width:plus.width,height:plus.height}
+  })
+  expect(geometry.delta).toBeLessThan(1)
+  expect(Math.abs(geometry.right)).toBeLessThan(2); expect(Math.abs(geometry.bottom)).toBeLessThan(2)
+  expect(geometry.width).toBe(24);expect(geometry.height).toBe(24)
+  const weekly=page.locator('.week-event')
+  await expect(weekly).toHaveCount(2)
+  const colors=(el:Element)=>getComputedStyle(el).borderLeftColor
+  expect(await weekly.evaluateAll(elements=>elements.map(e=>getComputedStyle(e).borderLeftColor))).toEqual(['rgb(74, 150, 90)','rgb(220, 117, 164)'])
+  await expect(weekly.first()).toContainText('Svolta');await expect(weekly.last()).toContainText('Cancellata')
+  await page.screenshot({path:info.outputPath('agenda-multisede.png')})
+  await row.locator('.week-slot[data-time="10:45"] .week-add').click()
+  const modal=page.getByRole('dialog',{name:'Nuova prenotazione'})
+  await expect(modal.getByRole('combobox',{name:'Sede',exact:true})).toHaveValue('CENTRO-B')
+  await expect(modal.getByLabel(/^Ora/)).toHaveValue('10:45')
+  await expect(modal.getByLabel(/^Servizio/)).toHaveValue('Seduta interna')
+  await expect(modal.getByLabel(/^Professionista/)).toHaveValue('Dott.ssa Rossi')
+  await expect(modal.getByLabel(/^Data/).first()).toHaveValue(day(5).split('-').reverse().join('/'))
+  await modal.getByRole('button',{name:'Chiudi'}).click()
+  await page.getByRole('button',{name:'Giorno',exact:true}).click()
+  const daily=page.locator('.rbc-event')
+  await expect(daily).toHaveCount(2)
+  expect((await daily.evaluateAll(elements=>elements.map(e=>getComputedStyle(e).borderLeftColor))).sort()).toEqual(['rgb(220, 117, 164)','rgb(74, 150, 90)'])
+  await siteFilter.selectOption('CENTRO-B')
+  await expect(daily).toHaveCount(1)
+  expect(await daily.evaluate(colors)).toBe('rgb(220, 117, 164)')
+})
+
+test('211 agenda mobile: gli slot che scorrono sotto la colonna fissa non ricevono click', async ({page}) => {
+  await page.setViewportSize({width:390,height:844})
+  await page.clock.setFixedTime(new Date('2026-11-02T12:00:00+01:00'))
+  await mockApi(page, [], true, {}, {}, [])
+  const days = ['2026-11-06','2026-11-07','2026-11-08']
+  const slots = days.map(appointment_date => ({
+    center:boot.center,practitioner:'PR-001',appointment_date,appointment_time:'10:00',services:['SERV-001']
+  }))
+  await page.route('**/api/method/centrochange_core.operations.workspace.agenda_slots*',route=>
+    route.fulfill({json:{message:{slots}}}))
+  await page.goto('./#Agenda')
+  const grid=page.getByRole('region',{name:'Agenda settimanale'})
+  await expect(grid.locator('.week-add')).toHaveCount(3)
+  const hit = await grid.evaluate(element => {
+    element.scrollIntoView({block:'start'})
+    const sticky=element.querySelector('.week-professional')!
+    const friday=element.querySelector('.week-add')!
+    const fixed=sticky.getBoundingClientRect(), initial=friday.getBoundingClientRect()
+    element.scrollLeft += initial.left + initial.width/2 - (fixed.left + fixed.width/2)
+    const covered=friday.getBoundingClientRect(), col=sticky.getBoundingClientRect()
+    const x=covered.left+covered.width/2, y=covered.top+covered.height/2
+    const target=document.elementFromPoint(x,y)
+    return {x,y,covers:x>col.left && x<col.right && y>col.top && y<col.bottom,
+      professional:Boolean(target?.closest('.week-professional')), ghost:Boolean(target?.closest('.week-add'))}
+  })
+  expect(hit.covers).toBe(true)
+  expect(hit.ghost).toBe(false)
+  expect(hit.professional).toBe(true)
+  await page.mouse.click(hit.x,hit.y)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  for(const date of days.slice(1)) {
+    await grid.locator(`.week-cell[data-date="${date}"] .week-add`).click()
+    const dialog=page.getByRole('dialog',{name:'Nuova prenotazione'})
+    await expect(dialog.getByLabel(/^Data/).first()).toHaveValue(date.split('-').reverse().join('/'))
+    await expect(dialog.getByLabel(/^Ora/)).toHaveValue('10:00')
+    await dialog.getByRole('button',{name:'Chiudi'}).click()
+  }
+})
+
+test('211 giorno offre gli inizi effettivi anche fra due tacche o fuori 07–21', async ({page}) => {
+  await mockApi(page)
+  const times = ['06:35','09:00','09:15','09:20','09:40','22:12']
+  const slots = times.map(appointment_time => ({center:boot.center,practitioner:'PR-001',appointment_date:today,appointment_time,services:['SERV-001']}))
+  await page.route('**/api/method/centrochange_core.operations.workspace.agenda_slots*',route=>route.fulfill({json:{message:{slots}}}))
+  await page.goto('./#Agenda')
+  await page.getByRole('button',{name:'Giorno',exact:true}).click()
+  const picker = page.getByRole('combobox',{name:/Orari prenotabili dalle 09:00/})
+  await expect(picker.locator('option:not(:disabled)')).toHaveText(['09:00','09:15','09:20'])
+  const dialog = page.getByRole('dialog',{name:'Nuova prenotazione'})
+  for(const clock of ['09:15','09:20']) {
+    await picker.selectOption(clock)
+    await expect(dialog.getByLabel(/^Ora/)).toHaveValue(clock)
+    await dialog.getByRole('button',{name:'Chiudi'}).click()
+  }
+  for(const clock of ['06:35','09:40','22:12']) {
+    await page.getByRole('button',{name:new RegExp('Prenota alle '+clock)}).click()
+    await expect(dialog.getByLabel(/^Ora/)).toHaveValue(clock)
+    await dialog.getByRole('button',{name:'Chiudi'}).click()
+  }
+  await expect(page.getByRole('button',{name:/Prenota alle 09:30/})).toHaveCount(0)
+})
+
+test('211 l’assegnazione simultanea è esplicita nella prenotazione Full Access', async ({page}) => {
+  const writes:{method:string;body:Record<string,unknown>;headers:Record<string,string>}[]=[]
+  await mockApi(page,writes)
+  await page.goto('./#Agenda')
+  const book=page.getByRole('button',{name:'Nuova prenotazione',exact:true})
+  const dialog=page.getByRole('dialog',{name:'Nuova prenotazione'})
+  const consent=dialog.getByRole('checkbox',{name:'Assegna il paziente a questo professionista'})
+  const made=()=>writes.filter(w=>w.method.endsWith('scheduling.booking.book'))
+  await book.click()
+  await expect(consent).not.toBeChecked()
+  await dialog.getByRole('button',{name:'Conferma prenotazione'}).click()
+  await expect.poll(()=>made().length).toBe(1)
+  expect(made()[0].body).not.toHaveProperty('assign_patient')
+  await book.click()
+  await consent.check()
+  await dialog.getByRole('button',{name:'Cancella paziente'}).click()
+  await expect(consent).not.toBeChecked()
+  await chooseCombo(dialog,'Paziente','PAT-001')
+  await consent.check()
+  await dialog.getByRole('button',{name:'Conferma prenotazione'}).click()
+  await expect.poll(()=>made().length).toBe(2)
+  expect(made()[1].body).toMatchObject({assign_patient:1,patient:'PAT-001',practitioner:'PR-001',center:boot.center})
+})
+
+test('211 il professionista prenota senza comandi di assegnazione', async ({page})=>{
+  const writes:{method:string;body:Record<string,unknown>;headers:Record<string,string>}[]=[]
+  await mockApi(page,writes,false,{}, {roles:['CC Professional']})
+  await page.goto('./#Agenda')
+  await page.getByRole('button',{name:'Nuova prenotazione',exact:true}).click()
+  const dialog=page.getByRole('dialog',{name:'Nuova prenotazione'})
+  await expect(dialog.getByRole('checkbox',{name:'Assegna il paziente a questo professionista'})).toHaveCount(0)
+  await dialog.getByRole('button',{name:'Conferma prenotazione'}).click()
+  await expect.poll(()=>writes.some(w=>w.method.endsWith('scheduling.booking.book'))).toBe(true)
+  expect(writes.find(w=>w.method.endsWith('scheduling.booking.book'))!.body).not.toHaveProperty('assign_patient')
+})
+
+test('211 direzione configura catalogo e sede con contratti versionati',async({page},info)=>{
+  const requests:{name:string;payload:Record<string,unknown>}[]=[]
+  await mockApi(page)
+  const record={name:'TYPE39',label:'Seduta interna',duration:45,price:39,color:'#dc75a4',active:true,internal_visible:true,centers:['CENTRO-A'],practitioners:[],first_meeting:false,modified:'service-version'}
+  const settings={centers:[{name:'CENTRO-A',label:'Sede sintetica',address:'',active:true,hours:[],practitioners:['PR-001'],services:['TYPE39'],modified:'site-version'}],services:[record],practitioners:[{name:'PR-001',label:'Professionista sintetico',center:'CENTRO-A',centers:['CENTRO-A']}]}
+  await page.route('**/api/method/centrochange_core.service_settings.*',route=>{
+    const req=route.request(), name=new URL(req.url()).pathname.split('.').at(-1)!
+    if(req.method()==='POST')requests.push({name,payload:req.postDataJSON()})
+    return route.fulfill({json:{message:name==='settings'?settings:{name:'SYNTHETIC'}}})
+  })
+  await page.goto('./#Servizi')
+  await page.getByRole('button',{name:'Configura servizi'}).click()
+  await expect(page.getByRole('heading',{name:'Configurazione servizi'})).toBeVisible()
+  await page.getByRole('button',{name:'Nuovo servizio'}).click()
+  const modal=page.getByRole('dialog')
+  await modal.getByLabel('Nome servizio').fill('Colloquio sintetico')
+  await modal.getByLabel('Durata in minuti').fill('50');await modal.getByLabel('Prezzo in euro').fill('43.50')
+  await modal.getByRole('checkbox',{name:'Professionista sintetico'}).check()
+  await modal.getByRole('button',{name:'Salva servizio'}).click()
+  await expect.poll(()=>requests[0]?.payload).toMatchObject({label:'Colloquio sintetico',price:43.5,duration:50,centers:['CENTRO-A'],practitioners:['PR-001'],active:true,internal_visible:true})
+  await page.getByRole('button',{name:'Modifica servizio'}).click()
+  await modal.getByLabel('Prezzo in euro').fill('40');await modal.getByRole('button',{name:'Salva servizio'}).click()
+  await expect.poll(()=>requests[1]?.payload).toMatchObject({name:'TYPE39',expected_version:'service-version',price:40})
+  await openSection(page,'Sedi')
+  await page.getByRole('button',{name:'Modifica sede'}).click()
+  await modal.getByLabel('Indirizzo').fill('Via Sintetica 1')
+  await modal.getByRole('button',{name:'Aggiungi fascia'}).click()
+  await modal.getByLabel('Giorno').selectOption('5')
+  await modal.getByLabel('Dalle').fill('09:00');await modal.getByRole('textbox',{name:'Alle',exact:true}).fill('12:00')
+  await page.screenshot({path:info.outputPath('configurazione-sede.png')})
+  await modal.getByRole('button',{name:'Salva sede'}).click()
+  await expect.poll(()=>requests[2]?.payload).toMatchObject({name:'CENTRO-A',expected_version:'site-version',address:'Via Sintetica 1',hours:[{weekday:5,start:'09:00',end:'12:00'}],services:['TYPE39'],practitioners:['PR-001']})
+})
+
 test('UAT Agenda: sette colonne uguali, professionisti per riga e prenotazione contestuale', async ({ page }, testInfo) => {
   const anchor = new Date(`${today}T12:00:00Z`)
   const monday = new Date(anchor.getTime() - ((anchor.getUTCDay() + 6) % 7) * 86_400_000).toISOString().slice(0, 10)
@@ -771,6 +973,7 @@ test('UAT Agenda: sette colonne uguali, professionisti per riga e prenotazione c
   const next = tuesday.toISOString().slice(0, 10)
   const second = { ...appointment, name: 'APP-002', practitioner: 'PR-002', practitioner_name: 'Dott. Bianchi', appointment_date: next }
   await mockApi(page, [], true, {}, { practitioners: [...boot.practitioners, { name: 'PR-002', practitioner_name: 'Dott. Bianchi' }], demo_labels: { 'Dott.ssa Rossi': 'Professionista 1', 'Dott. Bianchi': 'Professionista 2' } } as Partial<typeof boot>, [{ ...appointment, appointment_date: monday }, second])
+  await page.route('**/api/method/centrochange_core.operations.workspace.agenda_slots*',route=>route.fulfill({json:{message:{slots:[{center:'CENTRO-A',practitioner:'PR-002',appointment_date:next,appointment_time:'12:00',services:['SERV-001']}]}}}))
   await page.goto('./')
   await expect(page.locator('.segmented button.selected')).toHaveText('Settimana')
   await expect(page.locator('.week-day')).toHaveCount(7)
@@ -792,7 +995,7 @@ test('UAT Agenda: sette colonne uguali, professionisti per riga e prenotazione c
     return { available: element.getBoundingClientRect().width, word: context.measureText('Professionista').width }
   })
   expect(practitionerFit.available).toBeGreaterThanOrEqual(practitionerFit.word)
-  await page.screenshot({ path: `../../docs/evidence/issue-148/uat-agenda-week-${testInfo.project.name}.png`, fullPage: true })
+  await page.screenshot({ path: testInfo.outputPath('agenda-week.png'), fullPage: true })
   await page.locator(`.week-cell[data-date="${next}"][data-practitioner="PR-002"] .week-add`).click()
   await expect(page.getByRole('dialog', { name: 'Nuova prenotazione' }).getByRole('combobox', { name: 'Professionista' })).toHaveValue('Professionista 2')
   await page.getByRole('dialog').getByRole('button', { name: 'Chiudi' }).click()
@@ -1163,23 +1366,25 @@ test('AUDIT-04 UX-04-09: combobox unico supporta tastiera, filtro, clear e valid
   await expect.poll(() => writes.find(write => write.method.endsWith('scheduling.booking.book'))?.body.patient).toBe('PAT-002')
 })
 
-test('catalogo mostra due servizi distinti e raggruppa le modalità prima della ricerca', async ({ page }) => {
+test('catalogo conserva i servizi configurabili e raggruppa le modalità del primo incontro', async ({ page }) => {
   await mockApi(page)
   const services = [
     { name: 'TYPE-S', cc_service_label: 'Primo Incontro in Sede con Direttore + Prima Seduta', configured_first_meeting_mode: 'sede', cc_price_snapshot: 0, cc_currency_snapshot: 'EUR', duration: 20 },
     { name: 'TYPE-O', cc_service_label: 'Primo Incontro Online con Direttore + Prima Seduta', configured_first_meeting_mode: 'online', cc_price_snapshot: 0, cc_currency_snapshot: 'EUR', duration: 20 },
     { name: 'TYPE-P', cc_service_label: 'Seduta successiva', cc_price_snapshot: 44, cc_currency_snapshot: 'EUR', duration: 45 },
-    { name: 'TYPE-P2', cc_service_label: 'Seduta', cc_price_snapshot: 44, cc_currency_snapshot: 'EUR', duration: 45 },
+    { name: 'TYPE-P2', cc_service_label: 'Seduta interna', cc_price_snapshot: 39, cc_currency_snapshot: 'EUR', duration: 45 },
   ]
   await page.route('**/api/method/centrochange_core.operations.workspace.bootstrap*', route => route.fulfill({ json: { message: { ...boot, services } } }))
   await page.goto('./')
   await openSection(page, 'Servizi')
   await expect(page.getByRole('row', { name: /Primo colloquio conoscitivo/ })).toContainText('20 min')
   await expect(page.getByRole('row', { name: /Primo colloquio conoscitivo/ })).toContainText('Gratis')
-  await expect(page.getByRole('row', { name: /^Seduta/ })).toHaveCount(1)
-  await expect(page.getByRole('row', { name: /^Seduta/ })).toContainText('44,00')
+  await expect(page.getByRole('row', { name: /^Seduta/ })).toHaveCount(2)
+  await expect(page.getByRole('row', { name: /^Seduta interna/ })).toContainText('39,00')
+  const ordinary=page.getByRole('row', { name: /^Seduta 45 min/ })
+  await expect(ordinary).toContainText('44,00')
   await expect(page.getByText('+ Prima Seduta', { exact: false })).toHaveCount(0)
-  await page.getByRole('row', { name: /^Seduta/ }).click()
+  await ordinary.click()
   await expect(page.getByRole('dialog', { name: 'Seduta' })).toBeVisible()
   await page.getByRole('dialog', { name: 'Seduta' }).getByRole('button', { name: 'Chiudi' }).click()
   if (page.viewportSize()?.width === 390) expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
@@ -1199,7 +1404,7 @@ test('catalogo segnala configurazione incompleta senza inventare servizi', async
   await openSection(page, 'Servizi')
   await page.getByText('Verifica configurazione servizi').click()
   await expect(page.getByText('Seduta 45 minuti / 44 € non configurata correttamente nel catalogo.')).toBeVisible()
-  await expect(page.getByRole('row', { name: /^Seduta/ })).toHaveCount(0)
+  await expect(page.getByRole('row', { name: /^Seduta/ })).toContainText('45,00')
 })
 
 test('cambio centro svuota immediatamente i dati del centro precedente', async ({ page }) => {
@@ -1650,8 +1855,8 @@ test('AUDIT-11 guest sceglie modalità, Direttore, slot 20 minuti gratuiti e pre
   await expect(page.getByRole('radio', { name: /^In sede/ })).toBeVisible()
   await expect(page.getByRole('radio', { name: /^Online/ })).toBeVisible()
   await expect(page.getByText('+ Prima Seduta', { exact: false })).toHaveCount(0)
-  await expect(page.getByText('Seduta di 45 minuti')).toBeVisible()
-  await expect(page.getByText(/Costo 44 €/)).toBeVisible()
+  await expect(page.getByText(/sedute successive vengono concordate/i)).toBeVisible()
+  await expect(page.getByText(/(?:39|44) €/)).toHaveCount(0)
   await expect(page.getByText('Prenota un appuntamento di gruppo')).toHaveCount(0)
   await expect(page.getByText('Fai un regalo')).toHaveCount(0)
   await page.getByRole('radio', { name: /^Online/ }).check()
@@ -1679,13 +1884,20 @@ test('AUDIT-11 guest sceglie modalità, Direttore, slot 20 minuti gratuiti e pre
   await page.getByRole('textbox', { name: /^Nome/ }).fill('SYNTHETIC Ada')
   await page.getByRole('textbox', { name: 'Cognome' }).fill('Test')
   await page.getByRole('textbox', { name: 'Email' }).fill('ada@example.invalid')
-  await page.getByRole('combobox', { name: 'Sesso anagrafico' }).selectOption('Female')
+  await expect(page.getByLabel(/sesso|genere/i)).toHaveCount(0)
+  await expect(page.getByRole('checkbox', {name:'Assegna il paziente a questo professionista'})).toHaveCount(0)
+  await expect(page.getByRole('textbox', { name: 'CAP' })).not.toHaveAttribute('required')
+  await page.getByRole('textbox', { name: 'Comune' }).fill('Comune di prova')
+  await page.screenshot({path: 'test-results/' + testInfo.project.name + '-guest-address.png', fullPage:true})
   await page.getByRole('button', { name: 'Conferma primo incontro' }).click()
   await expect(page.getByRole('heading', { name: 'Prenotazione registrata' })).toBeVisible()
   await expect(page.getByText(/colloquio conoscitivo gratuito di 20 minuti/i)).toBeVisible()
   await expect(page.getByText(/Da pagare online: 0 €/i)).toBeVisible()
   const booking = writes.find(w => w.method.endsWith('scheduling.public_booking.first_meeting'))!
   expect(booking.body).toMatchObject({ mode: 'online', route: 'Francesca', appointment_date: today })
+  expect(booking.body.city).toBe('Comune di prova')
+  expect(booking.body).not.toHaveProperty('sex')
+  expect(booking.body).not.toHaveProperty('assign_patient')
   expect(booking.body).not.toHaveProperty('patient')
   expect(booking.body).not.toHaveProperty('appointment_type')
   expect(booking.body).not.toHaveProperty('price')
@@ -1968,25 +2180,28 @@ test('AUDIT-05 UAT: Report distingue annullata Non dovuto da svolta Saldata', as
 })
 
 test('AUDIT-05 UAT: Metriche ribbon Agenda coerenti con filtro professionisti e stati temporali', async ({ page }) => {
-  await page.clock.setFixedTime(new Date(`${today}T12:00:00+02:00`))
-  const p1 = { name: 'PR-001', practitioner_name: 'Dott.ssa Rossi' }
-  const p2 = { name: 'PR-002', practitioner_name: 'Dott. Bianchi' }
-  const tomorrowDate = new Date(Date.now() + 86400000).toISOString().slice(0, 10)
+  // Wednesday and Thursday stay inside the same week, regardless of the CI date.
+  const day = '2026-11-04'
+  await page.clock.setFixedTime(new Date(day+'T12:00:00+01:00'))
+  const p1 = { name:'PR-001', practitioner_name:'Dott.ssa Rossi', centers:[boot.center] }
+  const p2 = { name:'PR-002', practitioner_name:'Dott. Bianchi', centers:[boot.center] }
+  const session = { ...appointment, appointment_date:day, practitioner:p1.name, practitioner_name:p1.practitioner_name }
+  const second = { ...session, practitioner:p2.name, practitioner_name:p2.practitioner_name }
   const appointments = [
-    // 2 appointments for PR-001: 1 performed, 1 cancelled
-    { name: 'APP-1', practitioner: 'PR-001', appointment_date: today, appointment_time: '09:00:00', duration: 60, cc_performed: 1, status: 'Closed' },
-    { name: 'APP-2', practitioner: 'PR-001', appointment_date: today, appointment_time: '10:00:00', duration: 60, cc_performed: 0, status: 'Cancelled' },
-    // 2 appointments for PR-002: 1 future (scheduled tomorrow), 1 past to_close (08:00 today)
-    { name: 'APP-3', practitioner: 'PR-002', appointment_date: tomorrowDate, appointment_time: '15:00:00', duration: 60, cc_performed: 0, status: 'Scheduled' },
-    { name: 'APP-4', practitioner: 'PR-002', appointment_date: today, appointment_time: '08:00:00', duration: 60, cc_performed: 0, status: 'Scheduled' },
+    { ...session, name:'APP-1', appointment_time:'09:00:00', cc_performed:1, status:'Closed' },
+    { ...session, name:'APP-2', appointment_time:'10:00:00', cc_performed:0, status:'Cancelled' },
+    { ...second, name:'APP-3', appointment_date:'2026-11-05', appointment_time:'15:00:00' },
+    { ...second, name:'APP-4', appointment_time:'08:00:00' }
   ]
-  await mockApi(page, [], false, {}, { practitioners: [p1, p2] })
-  await page.route('**/api/method/centrochange_core.operations.workspace.agenda*', route => {
-    return route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ message: { appointments, truncated: false } })
-    })
+  await mockApi(page, [], false, {}, { practitioners:[p1,p2] })
+  await page.route('**/api/method/centrochange_core.operations.workspace.agenda?*', route => {
+    const params = new URL(route.request().url()).searchParams
+    const names = params.get('practitioner')?.split(',') || []
+    const visible = appointments.filter(row =>
+      (params.get('center') === '*' || params.get('center') === row.cc_center) &&
+      row.appointment_date >= params.get('start')! && row.appointment_date <= params.get('end')! &&
+      (!names.length || !names[0] || names.includes(row.practitioner)))
+    return route.fulfill({ json:{message:{appointments:visible, practitioners:[p1,p2], total:visible.length,truncated:false}} })
   })
 
   await page.goto('./#Agenda')

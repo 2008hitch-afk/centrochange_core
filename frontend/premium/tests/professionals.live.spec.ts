@@ -48,7 +48,7 @@ test('Account professionista: agenda propria, chiusura pagata/non pagata, replay
     const otherCsrf = await otherPage.locator('meta[name="csrf-token"]').getAttribute('content')
     expect(otherCsrf).toBeTruthy()
     await page.goto('/premium/#Agenda')
-    await page.getByRole('combobox', { name: 'Centro' }).selectOption(fixture.center_a)
+    await page.getByRole('combobox', { name: 'Sede agenda' }).selectOption(fixture.center_a)
     const csrf = await page.locator('meta[name="csrf-token"]').getAttribute('content')
     expect(csrf).toBeTruthy()
     const agenda = await api(ctx, 'operations.workspace.agenda', { center: fixture.center_a, start: fixture.daily_date, end: fixture.daily_date })

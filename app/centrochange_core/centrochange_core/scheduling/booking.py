@@ -12,7 +12,7 @@ from centrochange_core.security.lifecycle import lock
 from centrochange_core.scheduling.availability import require_practitioner
 
 SNAPSHOTS=('cc_booking_key','cc_booking_date','cc_service_item','cc_service_label','cc_price_snapshot',
-	'cc_currency_snapshot','cc_price_list_snapshot','cc_item_price_source','cc_payment_terms_mode','cc_payment_agreed_date','duration','appointment_type','cc_package')
+	'cc_currency_snapshot','cc_price_list_snapshot','cc_item_price_source','cc_payment_terms_mode','cc_payment_agreed_date','duration','appointment_type','cc_package','cc_assignment_requested')
 
 
 def require_booking(patient,practitioner,center):
@@ -28,21 +28,22 @@ def require_booking(patient,practitioner,center):
 	require_patient(patient)
 	if not is_manager() and not any(role in roles() for role in ('CC Professional','CC Secretariat')):
 		frappe.throw('Non hai il permesso di prenotare questa seduta.',frappe.PermissionError)
-	if not frappe.db.get_value('CC Patient Assignment',{'patient':patient,'practitioner':practitioner,'center':center,'active':1},for_update=True):
+	if not is_manager() and not frappe.db.get_value('CC Patient Assignment',{'patient':patient,'practitioner':practitioner,'center':center,'active':1},for_update=True):
 		frappe.throw('Il paziente deve essere assegnato al professionista in questa sede.')
 	# Scheduling self-management and booking share the same professional boundary.
 	require_practitioner(practitioner,center)
 
 
 def snapshot(appointment_type,center,patient=None):
-	profile=frappe.get_doc('Appointment Type',appointment_type,for_update=True)
-	if not frappe.db.get_value('CC Center Service',{'center':center,'appointment_type':appointment_type},'enabled',for_update=True):
+	locked=bool(frappe.flags.get('cc_permission_current_read'))
+	profile=frappe.get_doc('Appointment Type',appointment_type,for_update=locked)
+	if not frappe.db.get_value('CC Center Service',{'center':center,'appointment_type':appointment_type},'enabled',for_update=locked):
 		frappe.throw('Il servizio non è disponibile in questa sede.')
-	item=frappe.get_doc('Item',profile.cc_service_item,for_update=True)
+	item=frappe.get_doc('Item',profile.cc_service_item,for_update=locked)
 	if item.disabled or item.is_stock_item or not item.is_sales_item:
 		frappe.throw('Seleziona un servizio attivo del centro.')
-	price_list=frappe.db.get_value('Branch',center,'cc_price_list',for_update=True)
-	list_doc=frappe.get_doc('Price List',price_list,for_update=True)
+	price_list=frappe.db.get_value('Branch',center,'cc_price_list',for_update=locked)
+	list_doc=frappe.get_doc('Price List',price_list,for_update=locked)
 	if not list_doc.enabled or not list_doc.selling:
 		frappe.throw('Manca un listino prezzi attivo per il servizio.')
 	date=datetime.now(ZoneInfo('Europe/Rome')).date()
@@ -80,8 +81,12 @@ def validate_slot(doc):
 		frappe.throw('L’orario attraversa un cambio di ora legale: scegli un intervallo non ambiguo.')
 	if start<=datetime.now(ZoneInfo('Europe/Rome')).replace(tzinfo=None) or end.date()!=start.date():
 		frappe.throw('La prenotazione richiede un intervallo futuro nello stesso giorno.')
+	from centrochange_core.service_settings import opening_intervals
+	hours = opening_intervals(doc.cc_center, start.date())
+	if hours is not None and not any(opens <= start.time() and closes >= end.time() for opens, closes in hours):
+		frappe.throw('L’orario è fuori dall’apertura della sede.')
 	schedules=current_rows('Practitioner Schedule',{'cc_practitioner':doc.practitioner,'cc_center':doc.cc_center,'disabled':0},pluck='name')
-	rows=current_rows('Healthcare Schedule Time Slot',{'parent':['in',schedules or ['']], 'parenttype':'Practitioner Schedule',
+	rows=current_rows('Healthcare Schedule Time Slot',{'parent':['in',schedules or ['']], 'parenttype':'Practitioner Schedule','parentfield':'time_slots',
 		'day':start.strftime('%A')},fields=['from_time','to_time'])
 	if not any(get_time(row.from_time)<=start.time() and get_time(row.to_time)>=end.time() for row in rows):
 		frappe.throw('L’orario è fuori dalla disponibilità abituale della sede.')
@@ -107,24 +112,38 @@ def validate_slot(doc):
 
 @frappe.whitelist(methods=['POST'])
 @atomic
-def book(patient,practitioner,center,appointment_type,appointment_date,appointment_time,request_key,reason,patient_package=None):
+def book(patient,practitioner,center,appointment_type,appointment_date,appointment_time,request_key,reason,patient_package=None,assign_patient=0):
 	lock()
 	require_booking(patient,practitioner,center)
+	from centrochange_core.service_rules import check
+	try:
+		assign_patient = check(assign_patient)
+	except ValueError:
+		frappe.throw('Selezione assegnazione non valida.')
+	if assign_patient and not is_manager():
+		frappe.throw('L’assegnazione contestuale richiede un account gestionale.', frappe.PermissionError)
 	if not request_key or len(request_key)>140:
 		frappe.throw('La richiesta di prenotazione richiede un identificativo valido.')
 	key=sha256((frappe.session.user+'\0'+request_key).encode()).hexdigest()
 	name=frappe.db.get_value('Patient Appointment',{'cc_booking_key':key},for_update=True)
 	payload={'patient':patient,'practitioner':practitioner,'cc_center':center,'appointment_type':appointment_type,
-		'appointment_date':getdate(appointment_date),'appointment_time':get_time(appointment_time),'cc_package':patient_package or None}
+		'appointment_date':getdate(appointment_date),'appointment_time':get_time(appointment_time),'cc_package':patient_package or None,'cc_assignment_requested':assign_patient}
 	if name:
 		existing=frappe.get_doc('Patient Appointment',name,for_update=True)
 		existing_values={field:existing.get(field) for field in payload}
 		existing_values['appointment_date']=getdate(existing.appointment_date)
 		existing_values['appointment_time']=get_time(existing.appointment_time)
 		existing_values['cc_package']=existing.cc_package or None
+		existing_values['cc_assignment_requested'] = int(existing.get('cc_assignment_requested') or 0)
 		if existing_values!=payload:
 			frappe.throw('Questo identificativo è già stato usato per una prenotazione diversa.')
 		return {'name':name,'replay':True}
+	from centrochange_core.service_settings import service_available
+	if not service_available(appointment_type, center, practitioner, public=bool(frappe.flags.get('cc_public_ingress'))):
+		frappe.throw('Il servizio non è abilitato per questo professionista e questa sede.')
+	if assign_patient:
+		from centrochange_core.security.lifecycle import set_assignment
+		set_assignment(patient, center, practitioner, 1, reason)
 	company=frappe.db.get_single_value('Global Defaults','default_company')
 	doc=frappe.get_doc({'doctype':'Patient Appointment',**payload,**snapshot(appointment_type,center,patient),
 		'cc_booking_key':key,'company':company,'appointment_for':'Practitioner','paid_amount':0})

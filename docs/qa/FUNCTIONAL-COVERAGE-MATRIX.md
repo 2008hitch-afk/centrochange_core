@@ -4,7 +4,7 @@ La [matrice CSV](FUNCTIONAL-COVERAGE-DETAIL.csv) è il registro puntuale dei 110
 
 ## Come leggere la matrice
 
-La colonna `Scope` riporta il perimetro autorizzato. `Stato` conserva l’esito storico della prova citata. `Stato_consolidamento` valuta il requisito vigente sulla release UAT della PR #209. La colonna `Prova_puntuale` identifica revisione, ambiente e scenario quando disponibili. `Gap_da_verificare` descrive l’attività residua. Per le interfacce UI il contratto Factory richiede l’accettazione finale Owner prima dello stato VERIFIED.
+La colonna `Scope` riporta il perimetro autorizzato. `Stato` conserva l’esito storico della prova citata. `Stato_consolidamento` valuta il requisito vigente sulla release UAT della PR #209. Le righe collegate alla [Issue #211](https://github.com/2008hitch-afk/centrochange_core/issues/211) riportano il contratto multisede e i relativi scenari. La Issue contiene l’esito di CI, collaudo Frappe/browser, review e rilascio per la candidata. La colonna `Prova_puntuale` identifica revisione, ambiente e scenario quando disponibili. `Gap_da_verificare` descrive l’attività residua. Per le interfacce UI il contratto Factory richiede l’accettazione finale Owner prima dello stato VERIFIED.
 
 | Stato di consolidamento | Criterio |
 |---|---|

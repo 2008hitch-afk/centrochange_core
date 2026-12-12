@@ -192,7 +192,7 @@ class DayClosureAndRecoveryTests(unittest.TestCase):
         security_guards.require_operations = lambda center=None: None
         security_guards.require_center = lambda center: None
         security_guards.require_operational_center = self._mock_require_operational_center
-        security_guards.patient_names = lambda user=None: self.assigned_patients
+        security_guards.patient_contexts = lambda user=None: {(p, "CENTRO-A") for p in self.assigned_patients}
         security_guards.require_actor = lambda: None
         security_guards.is_manager = lambda user=None: 'CC Manager' in self.user_roles
         security_guards.roles = lambda user=None: self.user_roles

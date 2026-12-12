@@ -99,7 +99,7 @@ def confirm(appointment, route, email, mode):
     message = (
         f'<p>Colloquio conoscitivo gratuito di 20 minuti confermato {mode_text} per il {date} alle {time} con {escape(route)}.</p>'
         f'<p><strong>Importo dovuto per la prenotazione online: 0 €.</strong></p>'
-        f'<p>La prima seduta completa successiva costa 44 €: verrà concordata successivamente con la segreteria e sarà pagata solo al momento della seduta. Nessuna seconda seduta o addebito anticipato è stato effettuato con questa richiesta.</p>'
+        f'<p>Le eventuali sedute successive vengono concordate con la segreteria.</p>'
         f'{sim_note}'
     )
     with internal_write('cc_confirmation_write'):

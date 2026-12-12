@@ -767,7 +767,8 @@ def print_session(appointment):
     require_actor()
     doc = frappe.get_doc('Patient Appointment', appointment)
     doc.check_permission('read')
-    require_context(doc.patient, doc.cc_center)
+    if not is_manager():
+        require_context(doc.patient, doc.cc_center)
     user_roles = roles()
     if 'CC Professional' in user_roles and not is_manager():
         my_practitioner = practitioner_for(frappe.session.user)

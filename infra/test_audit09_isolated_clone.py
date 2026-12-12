@@ -21,6 +21,7 @@ import os
 import re
 import secrets
 import subprocess
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -53,10 +54,45 @@ def log(msg):
     print(f"[{time.strftime('%H:%M:%S')}] {_redact(msg)}", flush=True)
 
 
+def log_backend_resources():
+    # Keep container configuration, application logs, processes and environment values private.
+    state = subprocess.run(['docker', 'inspect', '--format',
+                            'status={{.State.Status}} exit={{.State.ExitCode}} oom_killed={{.State.OOMKilled}}',
+                            BACKEND_CONTAINER], capture_output=True, text=True)
+    log('Clone backend ' + (state.stdout.strip() if state.returncode == 0 else 'status unavailable'))
+    cgroup = subprocess.run(['docker', 'exec', BACKEND_CONTAINER, 'cat', '/sys/fs/cgroup/memory.events'],
+                            capture_output=True, text=True)
+    events = dict(re.findall(r'^(oom(?:_kill|_group_kill)?) (\d+)$', cgroup.stdout, re.MULTILINE))
+    memory = Path('/proc/meminfo').read_text() if Path('/proc/meminfo').exists() else ''
+    available = re.search(r'^MemAvailable:\s+(\d+) kB', memory, re.MULTILINE)
+    log(f'Clone OOM counters {events}; runner available RAM KiB {available[1] if available else "unknown"}; '
+        f'free disk bytes {shutil.disk_usage(ROOT_DIR).free}')
+
+
+def wait_for_backend_entrypoint():
+    # The pinned upstream entrypoint updates sites/assets before exec-ing the sleep
+    # command. Starting a second symlink update while PID 1 is still bash is a race.
+    for _ in range(60):
+        proc = subprocess.run(['docker', 'exec', BACKEND_CONTAINER, 'cat', '/proc/1/comm'],
+                              capture_output=True, text=True)
+        if proc.returncode == 0 and proc.stdout.strip() == 'sleep':
+            return
+        if proc.returncode:
+            active = subprocess.run(['docker', 'inspect', '--format', '{{.State.Running}}', BACKEND_CONTAINER],
+                                    capture_output=True, text=True)
+            if active.stdout.strip() == 'false':
+                break
+        time.sleep(0.5)
+    log_backend_resources()
+    raise RuntimeError('Isolated backend entrypoint did not finish before bootstrap')
+
+
 def run_cmd(cmd, check=True, capture=True, input_str=None):
     res = subprocess.run(cmd, shell=isinstance(cmd, str), check=False,
                          capture_output=capture, text=True, input=input_str)
     if check and res.returncode != 0:
+        if res.returncode == 137 and isinstance(cmd, list) and cmd[:2] == ['docker', 'exec'] and BACKEND_CONTAINER in cmd:
+            log_backend_resources()
         log(f"Command failed (code {res.returncode}): {_redact(cmd)}")
         if res.stdout:
             log(f"STDOUT (last 12000 chars):\n{_redact(res.stdout[-12000:])}")
@@ -151,6 +187,8 @@ def setup_clone(seed_audit11_types=False, skip_uat_seed=False, *, packaged_app=F
         CLONE_IMAGE,
         'sleep', '7200'
     ])
+
+    wait_for_backend_entrypoint()
 
     # 6. Bootstrap a clean synthetic site inside the isolated backend (no DEV contact)
     log("Bootstrapping fresh synthetic Frappe site and UAT fixtures in isolated backend...")
@@ -248,14 +286,19 @@ with open(cfg_path, 'r', encoding='utf-8') as f:
 cfg['cc_public_first_meeting_types'] = types
 with open(cfg_path, 'w', encoding='utf-8') as f:
     json.dump(cfg, f, indent=2)
+# Only this isolated AUDIT-11 fixture uses its two routes. Keep ordinary users ordinary.
+from centrochange_core.operations.directors import provision
+from centrochange_core.scheduling.availability import set_schedule
+frappe.conf.cc_public_first_meeting_types = types
+assert frappe.conf.get('cc_synthetic_dev') == 1 and seed['tag'] == 'CC-HTTP-UAT0000001'
 orig_route = seed['catalog']['CC Public Booking Route'][0]
-other_route = 'Francesca' if orig_route == 'Marco' else 'Marco'
-if not frappe.db.exists('CC Public Booking Route', other_route):
-    frappe.get_doc({
-        'doctype': 'CC Public Booking Route', 'route': other_route,
-        'center': center, 'practitioner': seed['practitioners'][1],
-        'appointment_type': types['sede'], 'enabled': 1,
-    }).insert(ignore_permissions=True)
+assert frappe.db.get_value('CC Public Booking Route', orig_route, 'practitioner') == seed['practitioners'][0]
+frappe.delete_doc('CC Public Booking Route', orig_route)
+for route in ('Marco', 'Francesca'):
+    director = provision(center, route, route.lower() + '.direzione@example.invalid',
+                         'cc11-ci-director-' + route, 'Collaudo isolato sintetico')
+    set_schedule(director['name'], center, [{'day': 'Monday', 'from_time': '09:00:00',
+                 'to_time': '12:00:00'}], 'Collaudo isolato sintetico')
 frappe.db.commit()
 """
         run_cmd(['docker', 'exec', '-i', '-w', '/home/frappe/frappe-bench', BACKEND_CONTAINER, 'env/bin/python', '-'], input_str=audit11_seed)

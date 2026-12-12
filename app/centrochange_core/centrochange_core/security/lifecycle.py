@@ -94,9 +94,7 @@ def set_membership(user, center, active, reason):
 def set_assignment(patient, center, practitioner=None, active=1, reason=None):
 	lock()
 	require_operations(center)
-	active = int(frappe.utils.cint(active))
-	if active not in (0, 1):
-		frappe.throw("Lo stato dell’assegnazione non è valido.")
+	active = _active_value(active)
 	if practitioner and active:
 		identity = frappe.get_doc("Healthcare Practitioner", practitioner, for_update=True)
 		from centrochange_core.security.guards import practitioner_in_center
@@ -120,10 +118,14 @@ def set_assignment(patient, center, practitioner=None, active=1, reason=None):
 
 @frappe.whitelist(methods=["POST"])
 @atomic
-def reassign(patient, center, old_practitioner, new_practitioner, reason):
+def reassign(patient, center, old_practitioner, new_practitioner, reason, new_center=None):
 	lock()
 	require_operations(center)
-	if old_practitioner == new_practitioner:
+	new_center = new_center or center
+	require_operations(new_center)
+	if not old_practitioner or not new_practitioner:
+		frappe.throw("Seleziona entrambi i professionisti per la riassegnazione.")
+	if old_practitioner == new_practitioner and center == new_center:
 		frappe.throw("La riassegnazione richiede due professionisti diversi.")
 	# A stale selection must never grant the new professional access while the
 	# actual previous assignment remains active. Lock the current row first.
@@ -133,7 +135,7 @@ def reassign(patient, center, old_practitioner, new_practitioner, reason):
 		frappe.throw('Il professionista precedente non è più assegnato: aggiorna la scheda.')
 	# Both operations remain in the same request transaction: deny before granting.
 	set_assignment(patient, center, old_practitioner, 0, reason)
-	return set_assignment(patient, center, new_practitioner, 1, reason)
+	return set_assignment(patient, new_center, new_practitioner, 1, reason)
 
 
 @frappe.whitelist(methods=["POST"])

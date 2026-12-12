@@ -4,6 +4,7 @@ on:
     branches:
       - feature/client-presentation-dataset-20261107
       - consolidation/issue-207
+      - client-adjustments/multisite-agenda
       - main
 
 permissions:
@@ -70,18 +71,30 @@ jobs:
 
   presentation-clone:
     permissions:
+      actions: read
       contents: read
       packages: write
-    needs: [dataset-offline, frontend-synthetic]
+    needs: dataset-offline
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
-      CC_PREVIOUS_SHA: b75455756cd3d182e0031aef27166e9a967a941a
+      CC_PREVIOUS_SHA: 79d5856c9efff3ccdddd061e5839defb14bbf0d7
+      CC_REQUIRE_ADJUSTMENTS_BROWSER: '1'
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           fetch-depth: 0
           persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.22.1'
+          cache: npm
+          cache-dependency-path: frontend/premium/package-lock.json
+      - name: Install locked Playwright and Chromium for the real Site
+        working-directory: frontend/premium
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          bash "$GITHUB_WORKSPACE/.github/scripts/install-chromium.sh"
       - name: Verify exact candidate source
         run: python3 infra/verify_full_single_stack.py --source
       - name: Build pinned candidate image
@@ -96,6 +109,18 @@ jobs:
           CC_CLONE_IMAGE: cc205-ci:local
           CC_PREVIOUS_IMAGE: cc205-ci:previous
         run: python3 infra/presentation_clone.py
+      - name: Collect only synthetic browser screenshots
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: presentation-real-browser-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/cc211-browser/agenda-desktop.png
+            ${{ runner.temp }}/cc211-browser/agenda-weekend-mobile.png
+            ${{ runner.temp }}/cc211-browser/catalogo-desktop.png
+            ${{ runner.temp }}/cc211-browser/sede-desktop.png
+            ${{ runner.temp }}/cc211-browser/guest-indirizzo-mobile.png
+          if-no-files-found: error
+          retention-days: 7
       - name: Record source revision and local image identity of both tested packages
         run: |
           set -euo pipefail
@@ -115,6 +140,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          # Preserve the selected-package gate when the independent suite finishes
+          # later or passed in a previous attempt of the same immutable run.
+          jobs="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=all&per_page=100"
+          for _ in {1..100}; do
+            frontend=$(gh api --paginate --slurp "$jobs" --jq               '[.[].jobs[] | select(.name=="frontend-synthetic")] | max_by(.id) | .conclusion // "pending"')
+            case "$frontend" in
+              success) break ;;
+              pending) sleep 15 ;;
+              *) echo "Frontend suite concluded $frontend"; exit 1 ;;
+            esac
+          done
+          test "$frontend" = success
           package=centrochange-core-uat
           api="users/$GITHUB_REPOSITORY_OWNER/packages/container/$package"
           # First-push visibility is not an assurance for a linked public repository.

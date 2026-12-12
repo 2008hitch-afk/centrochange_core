@@ -53,13 +53,13 @@ export function PatientDetail({ boot, financeBoot, patient, center, feedback, in
   const [tsHistoryError, setTsHistoryError] = useState('')
 
   useEffect(() => {
-    if (!payerOpen || payerMode !== 'existing') return
+    if (!profile || !payerOpen || payerMode !== 'existing') return
     let live = true
     ops<Array<{name:string;label:string;tax_hint?:string}>>('profiles.fiscal_payers',{center,search:payerSearch})
       .then(rows => {if(live) setPayerChoices(rows)})
       .catch(cause => {if(live) setPayerError(errorText(cause))})
     return () => {live = false}
-  }, [center,payerOpen,payerMode,payerSearch])
+  }, [center,profile,payerOpen,payerMode,payerSearch])
   const canViewPayments = Boolean(
     financeBoot &&
     !boot.roles.includes('CC Professional') &&
@@ -86,27 +86,32 @@ export function PatientDetail({ boot, financeBoot, patient, center, feedback, in
   const patientLabel = demoPatient(patient.name, profile?.patient_name ?? patient.patient_name,
     profile?.first_name ?? patient.first_name, profile?.last_name ?? patient.last_name)
   const historical = profile?.active_assignment === false
+  const address = profile ? [[profile.cc_address_street,profile.cc_address_house_number],[profile.cc_address_postal_code,profile.cc_address_city,profile.cc_address_province]].map(parts=>parts.filter(Boolean).join(' ')).filter(Boolean).join(', ') : ''
 
   useEffect(() => {
     let live = true
     setLoading(true); setError(''); setAppointment(null); setProfile(null); setHistory(null)
     setNote(''); setCorrects(null); setNotePrivate(false); setDraft(null)
-    Promise.all([
-      ops<Profile>('profiles.patient_detail', { center, name: patient.name }),
-      ops<History>('workspace.patient_history', { center, patient: patient.name, page: historyPage, page_length: 50 })
-    ]).then(([record, activity]) => { if (live) { setProfile(record); setHistory(activity) } })
-      .catch(cause => { if (live) setError(errorText(cause)) })
+    const load = async () => {
+      const record = await ops<Profile>('profiles.patient_detail', { center, name: patient.name })
+      if (!live) return
+      if (!record) throw new Error('Scheda paziente non disponibile.')
+      setProfile(record)
+      const activity = await ops<History>('workspace.patient_history', { center, patient: patient.name, page: historyPage, page_length: 50 })
+      if (live) setHistory(activity)
+    }
+    load().catch(cause => { if (live) setError(errorText(cause)) })
       .finally(() => { if (live) setLoading(false) })
     return () => { live = false }
   }, [center, patient.name, reload, historyPage])
 
   useEffect(() => {
-    if (!manager) return
+    if (!manager || !profile) return
     let live = true
     setTsHistory([]); setTsHistoryError('')
     ops<Row[]>('profiles.patient_ts_history', {center, name: patient.name}).then(rows => { if (!Array.isArray(rows)) throw new Error('Storico TS non disponibile'); if (live) setTsHistory(rows) }).catch(cause => { if (live) setTsHistoryError(errorText(cause)) })
     return () => { live = false }
-  }, [center, patient.name, reload, manager])
+  }, [center, patient.name, profile, manager])
 
   useEffect(() => {
     if (!appointment) return
@@ -176,8 +181,14 @@ export function PatientDetail({ boot, financeBoot, patient, center, feedback, in
   }
   const correct = (row: Row, privateNote: boolean) => { setCorrects(String(row.name)); setNote(String(row.content ?? '')); setNotePrivate(privateNote) }
 
+  const header = <header className="patient-page-header"><button type="button" className="patient-back" onClick={onClose}>← Torna ai pazienti</button><h1>{appointment ? 'Dettaglio seduta' : profile ? patientLabel : 'Scheda paziente'}</h1></header>
+  if (!profile) return <article className="patient-detail-page">
+    {header}
+    {loading && <p role="status">Caricamento scheda paziente…</p>}
+    {error && <p className="inline-error" role="alert">{error}</p>}
+  </article>
   return <><article className="patient-detail-page" data-active-tab={tab}>
-    <header className="patient-page-header"><button type="button" className="patient-back" onClick={onClose}>← Torna ai pazienti</button><h1>{appointment ? 'Dettaglio seduta' : patientLabel}</h1></header>
+    {header}
     {!appointment && <nav className="patient-page-tabs" aria-label="Sezioni della scheda paziente">{tabs.map(next => <button type="button" key={next} aria-current={tab === next ? 'page' : undefined} onClick={() => setTab(next)}>{next}</button>)}</nav>}
     {appointment ? <section className="detail-section patient-appointment-detail">
       <button ref={backButton} className="patient-back" type="button" onClick={returnToPatient}>← Torna alla scheda paziente</button>
@@ -195,11 +206,11 @@ export function PatientDetail({ boot, financeBoot, patient, center, feedback, in
     </section> : <>
     {loading && <p role="status">Caricamento scheda paziente…</p>}
     {error && <p className="inline-error" role="alert">{error}</p>}
-    {profile && <section className="detail-section patient-tab-summary"><h3>Anagrafica</h3>{historical && <p className="scope-note" role="status">Nessuna assegnazione attiva in questo centro. La scheda è consultabile come storico; per riprendere le operazioni, registra una nuova assegnazione autorizzata.</p>}<dl className="property-list"><div><dt>Nome</dt><dd>{patientIdentityPart(profile.first_name) || '—'}</dd></div><div><dt>Cognome</dt><dd>{patientIdentityPart(profile.last_name) || '—'}</dd></div><div><dt>Email</dt><dd>{profile.email || '—'}</dd></div><div><dt>Telefono</dt><dd>{profile.phone || '—'}</dd></div><div><dt>Cellulare</dt><dd>{profile.mobile || '—'}</dd></div>{manager && <div><dt>Intestatario fiscale</dt><dd>{profile.fiscal_customer_label || 'Da collegare'}</dd></div>}{manager && <div><dt>Preferenza anagrafica Sistema Tessera Sanitaria</dt><dd>{tsPreferenceLabel(profile.cc_ts_preference)}</dd></div>}</dl>{manager && <p className="scope-note">La preferenza anagrafica non modifica le scelte registrate per singole spese e non attiva trasmissioni.</p>}{manager && <details><summary>Storico preferenza TS</summary>{tsHistoryError && <p className="inline-error" role="alert">{tsHistoryError}</p>}{tsHistory.map((event, index) => <p key={index}>{displayDate(event.event_time)} · {auditActorName(event.actor)}: {tsPreferenceLabel(event.before)} → {tsPreferenceLabel(event.after)}</p>)}{!tsHistoryError && !tsHistory.length && <p>Nessuna variazione registrata.</p>}</details>}{manager && !historical && <Button variant="secondary" onClick={() => { saveKey.current = requestKey(); setDraft({ ...profile, first_name: patientIdentityPart(profile.first_name), last_name: patientIdentityPart(profile.last_name) }); setReason(''); setError('') }}>Modifica scheda</Button>}{manager && !historical && <Button variant="secondary" onClick={() => {
+    {profile && <section className="detail-section patient-tab-summary"><h3>Anagrafica</h3>{historical && <p className="scope-note" role="status">Nessuna assegnazione attiva in questo centro. La scheda è consultabile come storico; per riprendere le operazioni, registra una nuova assegnazione autorizzata.</p>}<dl className="property-list"><div><dt>Nome</dt><dd>{patientIdentityPart(profile.first_name) || '—'}</dd></div><div><dt>Cognome</dt><dd>{patientIdentityPart(profile.last_name) || '—'}</dd></div>{address && <div><dt>Indirizzo di residenza</dt><dd>{address}</dd></div>}<div><dt>Email</dt><dd>{profile.email || '—'}</dd></div><div><dt>Telefono</dt><dd>{profile.phone || '—'}</dd></div><div><dt>Cellulare</dt><dd>{profile.mobile || '—'}</dd></div>{manager && <div><dt>Intestatario fiscale</dt><dd>{profile.fiscal_customer_label || 'Da collegare'}</dd></div>}{manager && <div><dt>Preferenza anagrafica Sistema Tessera Sanitaria</dt><dd>{tsPreferenceLabel(profile.cc_ts_preference)}</dd></div>}</dl>{manager && <p className="scope-note">La preferenza anagrafica non modifica le scelte registrate per singole spese e non attiva trasmissioni.</p>}{manager && <details><summary>Storico preferenza TS</summary>{tsHistoryError && <p className="inline-error" role="alert">{tsHistoryError}</p>}{tsHistory.map((event, index) => <p key={index}>{displayDate(event.event_time)} · {auditActorName(event.actor)}: {tsPreferenceLabel(event.before)} → {tsPreferenceLabel(event.after)}</p>)}{!tsHistoryError && !tsHistory.length && <p>Nessuna variazione registrata.</p>}</details>}{manager && !historical && <Button variant="secondary" onClick={() => { saveKey.current = requestKey(); setDraft({ ...profile, first_name: patientIdentityPart(profile.first_name), last_name: patientIdentityPart(profile.last_name) }); setReason(''); setError('') }}>Modifica scheda</Button>}{manager && !historical && <Button variant="secondary" onClick={() => {
   payerKey.current=requestKey();setPayerMode(profile.fiscal_payer_external?'existing':'self')
   setPayerCustomer(profile.fiscal_customer||'');setPayerReason('');setPayerError('');setPayerOpen(true)
 }}>Modifica intestatario fiscale</Button>}</section>}
-    {profile && history && <div className="patient-tab-assignments"><PatientAssignments boot={boot} patient={patient.name} center={center} feedback={feedback} onSuccess={refresh} /></div>}
+    {profile && <div className="patient-tab-assignments"><PatientAssignments boot={boot} patient={patient.name} center={center} feedback={feedback} onSuccess={refresh} /></div>}
     {history && <><section className="detail-section patient-tab-sessions"><h3>Sedute {history.total_appointments ? `(${history.total_appointments})` : ''}</h3>
       {history.total_pages && history.total_pages > 1 ? (
         <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '12px' }}>

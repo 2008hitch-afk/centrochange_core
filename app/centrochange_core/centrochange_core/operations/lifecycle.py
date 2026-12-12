@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 import frappe
 from frappe.utils import getdate,get_time,cint
 from centrochange_core.security.audit import append,atomic,internal_write
-from centrochange_core.security.guards import require_operations, require_center, require_operational_center, patient_names, is_manager, roles, practitioner_for, enabled
+from centrochange_core.security.guards import require_operations, require_center, require_operational_center, patient_contexts, is_manager, roles, practitioner_for, enabled
 from centrochange_core.security.lifecycle import lock
 from centrochange_core.scheduling.booking import require_booking
 from centrochange_core.operations import packages
@@ -49,8 +49,8 @@ def cancellation_fact(start,at):
 def _doc(name):
 	doc=frappe.get_doc('Patient Appointment',name,for_update=True)
 	doc.check_permission('read')
-	from centrochange_core.operations.notes import require_context
-	require_context(doc.patient,doc.cc_center)
+	if not is_manager():
+		require_context(doc.patient,doc.cc_center)
 	return doc
 
 
@@ -230,7 +230,7 @@ def get_day_closure_sessions(center, date=None):
 		my_prac = practitioner_for()
 		if not my_prac:
 			frappe.throw('Nessun profilo professionista associato al tuo account.', frappe.PermissionError)
-		allowed_patients = set(patient_names() or [])
+		allowed_patients = {patient for patient, assigned_center in patient_contexts() if assigned_center == center}
 		if not allowed_patients:
 			return {
 				'date': str(getdate(date) if date else _now_rome().date()),
@@ -343,7 +343,7 @@ def close_day(center, date, sessions, reason=None, allow_partial=0):
 		my_prac = practitioner_for()
 		if not my_prac:
 			frappe.throw('Nessun profilo professionista associato al tuo utente.', frappe.PermissionError)
-		allowed_patients = set(patient_names() or [])
+		allowed_patients = {patient for patient, assigned_center in patient_contexts() if assigned_center == center}
 
 	today_rome = _now_rome().date()
 	target_date = getdate(date)
@@ -423,7 +423,8 @@ def close_day(center, date, sessions, reason=None, allow_partial=0):
 		# Document load and permission check
 		doc = frappe.get_doc('Patient Appointment', app_name, for_update=True)
 		doc.check_permission('read')
-		require_context(doc.patient, doc.cc_center)
+		if not is_mgr:
+			require_context(doc.patient, doc.cc_center)
 
 		# Center verification
 		if doc.cc_center != center:

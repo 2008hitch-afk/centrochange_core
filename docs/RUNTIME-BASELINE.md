@@ -1,8 +1,10 @@
 # Runtime UAT Centro Change
 
+La ricevuta di installazione della release multisede viene registrata nella [Issue #211](https://github.com/2008hitch-afk/centrochange_core/issues/211) dopo confronto tra immagine installata, albero di main, checkpoint, migrazione e smoke. La tabella documenta il punto di partenza verificato per quel cambio.
+
 Finestra dell’11–12 dicembre 2026 UTC, ambiente pre-consegna. Il proxy inoltra il traffico UAT verso la porta locale 8082. Sei container applicativi, un Site `centrochange.local`, MariaDB e due Redis. [Stato operativo](STATUS.md) · [Misure e prove della finestra](https://github.com/2008hitch-afk/centrochange_core/issues/207#issuecomment-7622910619).
 
-| Identità installata | Valore |
+| Baseline di ritorno #207 | Valore |
 |---|---|
 | Revisione applicativa verificata | `79d5856c9efff3ccdddd061e5839defb14bbf0d7` |
 | Merge prodotto su main | `a10286cd607cf21b5b7e6302d45e4682483a6624` |

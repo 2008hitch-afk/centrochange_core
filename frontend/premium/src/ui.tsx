@@ -42,7 +42,7 @@ export function Drawer({ title, children, onClose, compact = false }: { title: s
   return <div className={`drawer-backdrop${compact ? ' compact' : ''}`} onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}><aside ref={ref} className="drawer" role="dialog" aria-modal="true" aria-label={title}><header className="drawer-head"><div><span className="eyebrow">DETTAGLIO</span><h2>{title}</h2></div><button className="icon-button" aria-label="Chiudi" onClick={onClose}><X /></button></header><div className="drawer-body">{children}</div></aside></div>
 }
 export function Field({ label, name, required, children }: { label: string; name?: string; required?: boolean; children: React.ReactNode }) { return <label className="field"><span>{label}{required && <b className="required"> *</b>}</span>{children}</label> }
-export function SearchableSelect({ label, options, value, onChange, required = false, empty = 'Seleziona', disabled = false }: { label: string; options: { value: string; label: string; searchText?: string }[]; value: string; onChange: (value: string) => void; required?: boolean; empty?: string; disabled?: boolean }) {
+export function SearchableSelect({ label, options, value, onChange, onQueryChange, required = false, empty = 'Seleziona', disabled = false }: { label: string; options: { value: string; label: string; searchText?: string }[]; value: string; onChange: (value: string) => void; onQueryChange?: (query:string) => void; required?: boolean; empty?: string; disabled?: boolean }) {
   const id = React.useId()
   const root = React.useRef<HTMLDivElement>(null)
   const input = React.useRef<HTMLInputElement>(null)
@@ -66,7 +66,7 @@ export function SearchableSelect({ label, options, value, onChange, required = f
         onClick={() => { if (!open) { setQuery(''); setActive(options.findIndex(option => option.value === value)); setOpen(true) } }}
         onChange={event => {
           const queryText = event.target.value
-          setQuery(queryText)
+          setQuery(queryText); onQueryChange?.(queryText)
           setInvalidQuery(false)
           const match = options.find(o => o.value.toLowerCase() === queryText.trim().toLowerCase() || o.label.toLowerCase() === queryText.trim().toLowerCase())
           if (match) {

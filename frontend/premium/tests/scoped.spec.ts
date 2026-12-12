@@ -416,14 +416,36 @@ test('GOAL-75: registro rende leggibile il motivo di sistema e conserva l’orig
 })
 
 test('GOAL-75: un deep link paziente negato non monta note o azioni di assegnazione', async ({ page }) => {
+  const secondary: string[] = []
+  page.on('request', request => {
+    const method = new URL(request.url()).pathname
+    if (/workspace\.patient_history|profiles\.patient_ts_history|collections\.position/.test(method)) secondary.push(method)
+  })
   await mock(page, [])
   await page.route('**/api/method/centrochange_core.operations.profiles.patient_detail*', route =>
     route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ exc: 'PermissionError' }) }))
   await page.goto('./?patient=PAT-FOREIGN#Pazienti')
   await expect(page.locator('.patient-detail-page')).toBeVisible()
-  await expect(page.locator('.patient-detail-page').getByRole('alert')).toBeVisible()
+  const detail = page.locator('.patient-detail-page')
+  await expect(detail.getByRole('alert')).toHaveText('Accesso negato. Verifica i permessi.')
+  await expect(detail.getByRole('navigation')).toHaveCount(0)
+  await expect(detail.locator('.patient-tab-payments')).toHaveCount(0)
+  expect(secondary).toEqual([])
   await expect(page.locator('.patient-tab-notes')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Gestisci assegnazione' })).toHaveCount(0)
+})
+
+test('GOAL-75: un errore dello storico lascia accessibile la scheda autorizzata', async ({page}) => {
+  await mock(page, [])
+  await page.route('**/api/method/centrochange_core.operations.workspace.patient_history*', route =>
+    route.fulfill({ status:503, json:{_server_messages:JSON.stringify([JSON.stringify({message:'Storico non disponibile.'})])} }))
+  await page.goto('./?patient=PAT-001#Pazienti')
+  const detail = page.locator('.patient-detail-page')
+  await expect(detail.getByRole('heading', {name:'Paziente Sintetico'})).toBeVisible()
+  await expect(detail.getByText('Storico non disponibile.', {exact:true})).toBeVisible()
+  await expect(detail.locator('.patient-tab-notes')).toHaveCount(0)
+  await detail.getByRole('button', {name:'Assegnazioni',exact:true}).click()
+  await expect(detail.getByRole('button', {name:'Gestisci assegnazione'})).toBeVisible()
 })
 
 test('GOAL-75: rettifica nota riservata conserva il tipo e il riferimento originale', async ({ page }) => {

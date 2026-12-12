@@ -4,7 +4,7 @@ import { Calendar, dayjsLocalizer, Views } from 'react-big-calendar'
 import dayjs from 'dayjs'
 import 'dayjs/locale/it'
 import { Plus, ChevronLeft, ChevronRight, RefreshCw, Filter, Download, CalendarDays, Check, Search, ArrowRight, UserRound, Clock3 } from 'lucide-react'
-import { type Appointment, type Boot, type FinanceBoot, type Patient, type Practitioner, type ReschedulePaymentBlock, type Row, ops, finance, schedule, call, requestKey, romeToday, displayDate, money, time, parseRomeAppointmentUtcMs, computeCancellationNotice } from './api'
+import { type Appointment, type AgendaSlot, type AgendaResource, type Boot, type FinanceBoot, type Patient, type Practitioner, type ReschedulePaymentBlock, type Row, ops, finance, schedule, call, requestKey, romeToday, displayDate, money, time, parseRomeAppointmentUtcMs, computeCancellationNotice } from './api'
 import { type Feedback, Button, Chip, DataTable, DateInput, Drawer, Empty, Field, FormError, Heading, Metric, Modal, SearchableSelect, Time24Input, dateColumn, moneyColumn, useAction } from './ui'
 import { FinanceActions } from './finance_actions'
 import { FinanceCreate } from './finance_create'
@@ -16,7 +16,9 @@ import { FinanceReports, FinanceReportsPage } from './finance_reports'
 import { financeFieldLabel, financeFieldValue } from './finance_locale'
 import { NoteHistory } from './note_history'
 import { AppointmentTimeline } from './appointment_timeline'
-import { WeekGrid } from './week_grid'
+import { ServiceSettings } from './service_settings'
+import { DaySlotCell, DaySlotContext, daySlotMap } from './day_slots'
+import { WeekGrid, appointmentStatus, eventAppearance } from './week_grid'
 import { DayClosureModal } from './day_closure'
 import { demoPatient, demoText, syntheticCode, serviceLabel } from './demo_labels'
 import { centerNameFor, closureName, economyName, paymentMethodLabel, practitionerName, practitionerNameFor, auditActorName } from './display_names'
@@ -216,10 +218,11 @@ function PractitionerMultiSelect({
   )
 }
 
-export function Agenda({ boot, center, feedback, refreshBoot, financeBoot, onOpenPatientPayments }: Context & {
+export function Agenda({ boot, center, agendaCenter, feedback, refreshBoot, financeBoot, onOpenPatientPayments }: Context & {
   refreshBoot: () => Promise<void>;
+  agendaCenter: string;
   financeBoot?: FinanceBoot | null;
-  onOpenPatientPayments?: (patientId: string) => void;
+  onOpenPatientPayments?: (patientId: string, site:string) => void;
 }) {
   const isManager = boot.roles.includes('CC Manager')
   const isSecretariat = boot.roles.includes('CC Secretariat')
@@ -231,12 +234,19 @@ export function Agenda({ boot, center, feedback, refreshBoot, financeBoot, onOpe
   const [selected, setSelected] = useState<Appointment | null>(null)
   const [booking, setBooking] = useState(false)
   const [bookingPractitioner, setBookingPractitioner] = useState('')
+  const [bookingCenter, setBookingCenter] = useState(center)
+  const [bookingSlot, setBookingSlot] = useState<AgendaSlot | null>(null)
+  const [slots, setSlots] = useState<AgendaSlot[]>([])
+  const [slotError, setSlotError] = useState('')
+  const [roster, setRoster] = useState<(Practitioner & {centers?: string[]})[]>(boot.practitioners)
+  const [closureCenter,setClosureCenter] = useState(center)
   const [dayClosureOpen, setDayClosureOpen] = useState(() => Boolean(new URLSearchParams(location.search).get('close_day')))
   const [dayClosureInitialDate, setDayClosureInitialDate] = useState<string | undefined>(() => new URLSearchParams(location.search).get('close_day') || undefined)
   useEffect(() => { const url = new URL(location.href); if (url.searchParams.has('close_day')) { url.searchParams.delete('close_day'); history.replaceState(null, '', url) } }, [])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [selectedPractitioners, setSelectedPractitioners] = useState<string[]>([])
+  useEffect(() => { setSelectedPractitioners([]) }, [agendaCenter])
   const [calendarOpen, setCalendarOpen] = useState(false)
   const [schedules, setSchedules] = useState<Row[]>([])
   const [reload, setReload] = useState(0)
@@ -244,29 +254,61 @@ export function Agenda({ boot, center, feedback, refreshBoot, financeBoot, onOpe
   const start = mode === 'week' ? dayjs(date).subtract((date.getDay() + 6) % 7, 'day').toDate() : date
   const end = mode === 'week' ? dayjs(start).add(6, 'day').toDate() : date
 
+  const scopedCenters = agendaCenter === '*' ? boot.centers.map(c => c.name) : [agendaCenter]
+  const scopeKey = JSON.stringify(scopedCenters)
   useEffect(() => {
-    if (!center) return
-    ops<Row[]>('workspace.schedules', { center }).then(setSchedules).catch(() => {})
-  }, [center, reload])
-
-  useEffect(() => {
-    if (!center) return
-    let live = true; setLoading(true); setError('')
-    const pracParam = isProfessional ? (boot.practitioners[0]?.name || undefined) : (selectedPractitioners.length ? selectedPractitioners.join(',') : undefined)
-    ops<{ appointments: Appointment[]; truncated: boolean; total?: number }>('workspace.agenda', { center, start: iso(start), end: iso(end), practitioner: pracParam }).then(data => {
-      if (!live) return; setRows(data.appointments); if (data.truncated) setError(`Visualizzate le prime ${data.appointments.length} sedute. Restringi il periodo o filtra per professionista.`); setLoading(false)
-    }).catch(e => { if (live) { setError(getError(e)); setLoading(false) } })
+    let live = true
+    setSchedules([])
+    Promise.all(scopedCenters.filter(Boolean).map(async site =>
+      (await ops<Row[]>('workspace.schedules', { center: site })).map(row => ({ ...row, center:site }))
+    )).then(groups => { if (live) setSchedules(groups.flat()) }).catch(() => {})
     return () => { live = false }
-  }, [center, iso(start), iso(end), selectedPractitioners, reload])
+  }, [scopeKey, reload])
 
-  const isAll = !isProfessional && (selectedPractitioners.length === 0 || selectedPractitioners.length === boot.practitioners.length)
-  const effectivePractitioners = isProfessional
-    ? [boot.practitioners[0]?.name].filter(Boolean) as string[]
-    : (isAll ? boot.practitioners.map(p => p.name) : selectedPractitioners)
-  const resources = boot.practitioners.filter(p => effectivePractitioners.includes(p.name)).map(p => ({ id: p.name, title: practitionerName(p) }))
-  const displayedRows = rows.filter(r => effectivePractitioners.includes(r.practitioner))
-  const events = displayedRows.map(r => ({ id: r.name, title: `${time(r.appointment_time)}  ${fullName(r)} · ${serviceLabel(r.cc_service_label) || 'Seduta'}`, start: wallDate(r.appointment_date, r.appointment_time), end: dayjs(wallDate(r.appointment_date, r.appointment_time)).add(Number(r.duration || 60), 'minute').toDate(), resourceId: r.practitioner, row: r }))
-  const bookingPractitionerId = (!isAll && effectivePractitioners.length === 1) ? effectivePractitioners[0] : (isProfessional ? (boot.practitioners[0]?.name || '') : '')
+  useEffect(() => {
+    if (!agendaCenter) return
+    let live = true
+    setLoading(true); setError(''); setSlotError(''); setRows([]); setSlots([])
+    const query = {center:agendaCenter, start:iso(start), end:iso(end), practitioner:selectedPractitioners.join(',') || undefined}
+    ops<{ appointments: Appointment[]; practitioners?: (Practitioner & {centers?:string[]})[]; truncated: boolean }>('workspace.agenda', query).then(data => {
+      if (!live) return
+      setRows(data.appointments)
+      setRoster(data.practitioners || boot.practitioners)
+      if (data.truncated) setError(`Visualizzate le prime ${data.appointments.length} sedute. Restringi il periodo o filtra per professionista.`)
+      setLoading(false)
+    }).catch(e => { if (live) { setError(getError(e)); setLoading(false) } })
+    ops<{slots: AgendaSlot[]}>('workspace.agenda_slots', query).then(data => { if (!Array.isArray(data?.slots)) throw new Error('Dati disponibilità mancanti'); if(live) setSlots(data.slots) })
+      .catch(() => { if(live) setSlotError('Disponibilità non caricata. Aggiorna l’agenda per verificare gli orari prenotabili.') })
+    return () => { live = false }
+  }, [agendaCenter, iso(start), iso(end), selectedPractitioners, reload])
+  const isAll = !selectedPractitioners.length || selectedPractitioners.length === roster.length
+  const chosenProfessionals = isAll ? roster : roster.filter(p => selectedPractitioners.includes(p.name))
+  const resourceId = (site:string, professional:string) => JSON.stringify([site, professional])
+  const resources: AgendaResource[] = chosenProfessionals.flatMap(p => {
+    const centers = new Set([...(p.centers || [center]), ...rows.filter(r => r.practitioner === p.name).map(r => r.cc_center)])
+    return scopedCenters.filter(site => centers.has(site)).map(site => ({id:resourceId(site,p.name), practitioner:p.name, center:site, title:practitionerName(p), centerLabel:scopedCenters.length>1 ? centerNameFor(site, boot.centers) : ''}))
+  })
+  const effectivePractitioners = chosenProfessionals.map(p => p.name)
+  const displayedRows = rows.filter(r => scopedCenters.includes(r.cc_center) && effectivePractitioners.includes(r.practitioner))
+  const events = displayedRows.map(r => ({ id:r.name, title:[time(r.appointment_time),fullName(r),serviceLabel(r.cc_service_label) || 'Seduta',appointmentStatus(r)].filter(Boolean).join(' · '), start:wallDate(r.appointment_date,r.appointment_time), end:dayjs(wallDate(r.appointment_date,r.appointment_time)).add(Number(r.duration || 60),'minute').toDate(), resourceId:resourceId(r.cc_center,r.practitioner), row:r }))
+  const bookingPractitionerId = chosenProfessionals.length === 1 ? chosenProfessionals[0].name : ''
+  const openSlot = (slot:AgendaSlot) => {
+    setBookingCenter(slot.center); setBookingSlot(slot); setBookingPractitioner(slot.practitioner); setBooking(true)
+  }
+  const daySlots = useMemo(() => daySlotMap(mode === 'day' ? slots : []), [slots,mode])
+  const dayMin = wallDate(iso(date), '07:00'), dayMax = wallDate(iso(date), '21:00')
+  if (mode === 'day') {
+    const dayStart = wallDate(iso(date)), dayEnd = wallDate(iso(date),'23:59')
+    const times = [...slots.filter(slot=>slot.appointment_date===iso(date)).map(slot=>wallDate(slot.appointment_date,slot.appointment_time)), ...events.flatMap(event=>[event.start,event.end])]
+    for (const at of times) {
+      if (at >= dayStart && at < dayMin) dayMin.setHours(at.getHours(),0)
+      if (at >= dayMax) {
+        const nextHour = new Date(at)
+        nextHour.setMinutes(60,0,0)
+        dayMax.setTime(Math.min(dayEnd.getTime(),nextHour.getTime()))
+      }
+    }
+  }
   const days = Array.from({ length: 7 }, (_, index) => dayjs(start).add(index, 'day').toDate())
   const visitCount = displayedRows.length
   const completed = displayedRows.filter(r => !!r.cc_performed && r.status !== 'Cancelled').length
@@ -279,26 +321,68 @@ export function Agenda({ boot, center, feedback, refreshBoot, financeBoot, onOpe
   const step = (n: number) => setDate(dayjs(date).add(n * (mode === 'week' ? 7 : 1), 'day').toDate())
   const refresh = () => { setSelected(null); setBooking(false); setReload(x => x + 1); void refreshBoot() }
 
-  return <><Heading eyebrow="IL TUO SPAZIO DI LAVORO" title="Agenda" subtitle={`${displayDate(iso(start))}${mode === 'week' ? ' – ' + displayDate(iso(end)) : ''}  ·  ${monthLabel(date)}`} action={<div className="button-group">{isProfessional && <Button variant="secondary" onClick={() => { setDayClosureInitialDate(undefined); setDayClosureOpen(true) }}><Check size={16} /> Chiudi la mia giornata</Button>}<Button onClick={() => { setBookingPractitioner(bookingPractitionerId); setBooking(true) }}><Plus size={18} /> Nuova prenotazione</Button></div>} />
+  return <><Heading eyebrow="IL TUO SPAZIO DI LAVORO" title="Agenda" subtitle={`${displayDate(iso(start))}${mode === 'week' ? ' – ' + displayDate(iso(end)) : ''}  ·  ${monthLabel(date)}`} action={<div className="button-group">{isProfessional && <Button variant="secondary" onClick={() => { setClosureCenter(agendaCenter==='*'?center:agendaCenter); setDayClosureInitialDate(undefined); setDayClosureOpen(true) }}><Check size={16} /> Chiudi la mia giornata</Button>}<Button onClick={() => { setBookingCenter(agendaCenter === '*' ? center : agendaCenter); setBookingSlot(null); setBookingPractitioner(bookingPractitionerId); setBooking(true) }}><Plus size={18} /> Nuova prenotazione</Button></div>} />
     {isProfessional && toClose > 0 && <div className="alert info" role="status" style={{ marginBottom: 16 }}>Hai {toClose} {toClose === 1 ? 'seduta da chiudere' : 'sedute da chiudere'} per oggi o arretrate da completare. Usa il pulsante «Chiudi la mia giornata» in alto per procedere.</div>}
-    <div className="metrics-grid"><Metric label="Sedute nel periodo" value={visitCount} tone="blue" /><Metric label="Sedute svolte" value={completed} tone="green" /><Metric label="Sedute da chiudere" value={toClose} tone="amber" /><Metric label="Professionisti" value={resources.length} tone="purple" /></div>
-    <section className="panel calendar-panel"><div className="panel-toolbar"><div className="toolbar-left"><div className="segmented"><button className={mode === 'day' ? 'selected' : ''} onClick={() => setMode('day')}>Giorno</button><button className={mode === 'week' ? 'selected' : ''} onClick={() => setMode('week')}>Settimana</button></div><button className="icon-button bordered" title="Precedente" aria-label="Periodo precedente" onClick={() => step(-1)}><ChevronLeft /></button><button className="icon-button bordered" title="Successivo" aria-label="Periodo successivo" onClick={() => step(1)}><ChevronRight /></button><Button variant="secondary" onClick={() => setDate(wallDate(romeToday(), '12:00'))}>Oggi</Button><div className="calendar-popover-wrap"><Button variant="secondary" onClick={() => setCalendarOpen(open => !open)} aria-expanded={calendarOpen} aria-label="Apri calendario"><CalendarDays size={16} /> Scegli data</Button>{calendarOpen && <CalendarPopover current={date} onSelect={setDate} onClose={() => setCalendarOpen(false)} />}</div></div><div className="toolbar-right">{isProfessional ? <span className="agenda-practitioner-label">Professionista: <strong>{practitionerName(boot.practitioners[0] ?? { name: effectivePractitioners[0], practitioner_name: 'Mio profilo' } as Practitioner)}</strong></span> : <><PractitionerMultiSelect practitioners={boot.practitioners} selected={selectedPractitioners} onChange={setSelectedPractitioners} /><select aria-label="Professionista" value={selectedPractitioners.length === 1 ? selectedPractitioners[0] : isAll ? 'all' : selectedPractitioners.join(',')} onChange={e => { const val = e.target.value; setSelectedPractitioners(val === 'all' || !val ? [] : [val]) }} style={{ position: 'absolute', opacity: 0, pointerEvents: 'none', width: 0, height: 0, margin: 0, padding: 0 }} tabIndex={-1}><option value="all">Tutti i professionisti</option>{boot.practitioners.map(p => <option key={p.name} value={p.name}>{practitionerName(p)}</option>)}</select></>}<button className="icon-button bordered" title="Aggiorna" aria-label="Aggiorna agenda" onClick={() => setReload(x => x + 1)}><RefreshCw /></button></div></div>
-      {error && <p className="inline-error" role="alert">{error}</p>}
-      {loading ? <div className="calendar-loading" role="status">Caricamento agenda…</div> : !resources.length ? <Empty title="Nessun professionista disponibile" detail="Verifica l'assegnazione al centro selezionato." /> : mode === 'week' ? <WeekGrid days={days.map(iso)} resources={resources} rows={rows} schedules={schedules} onSelect={setSelected} onBook={(day, professional) => { setDate(wallDate(day, '12:00')); setBookingPractitioner(professional); setBooking(true) }} /> : <div className="calendar-wrap"><Calendar localizer={localizer} culture="it" events={events} resources={resources} resourceIdAccessor="id" resourceTitleAccessor="title" view={Views.DAY} date={date} onNavigate={setDate} onView={v => setMode(v === Views.WEEK ? 'week' : 'day')} toolbar={false} popup selectable min={wallDate(iso(date), '07:00')} max={wallDate(iso(date), '21:00')} step={30} timeslots={2} startAccessor="start" endAccessor="end" onSelectEvent={e => setSelected(e.row)} onSelectSlot={slot => { setDate(slot.start); setBookingPractitioner(bookingPractitionerId); setBooking(true) }} eventPropGetter={e => ({ className: e.row.status === 'Cancelled' ? 'event-cancelled' : e.row.cc_performed ? 'event-done' : 'event-booked' })} messages={{ noEventsInRange: 'Nessuna seduta nel periodo', showMore: count => `+ ${count} altre`, allDay: 'Tutto il giorno' }} /></div>}
-    </section>{booking && <Booking boot={boot} center={center} onClose={() => setBooking(false)} onSuccess={refresh} feedback={feedback} date={iso(date)} initialPractitioner={bookingPractitioner} />}{selected && <AppointmentDetail row={selected} boot={boot} center={center} onClose={() => setSelected(null)} onSuccess={refresh} feedback={feedback} financeBoot={financeBoot} onOpenPatientPayments={onOpenPatientPayments} onOpenDayClosure={d => { setSelected(null); setDayClosureInitialDate(d); setDayClosureOpen(true) }} />}{dayClosureOpen && <DayClosureModal boot={boot} center={center} initialDate={dayClosureInitialDate} onClose={() => setDayClosureOpen(false)} onSuccess={() => { setDayClosureOpen(false); refresh() }} feedback={feedback} />}</>
+    <div className="metrics-grid"><Metric label="Sedute nel periodo" value={visitCount} tone="blue" /><Metric label="Sedute svolte" value={completed} tone="green" /><Metric label="Sedute da chiudere" value={toClose} tone="amber" /><Metric label="Professionisti" value={chosenProfessionals.length} tone="purple" /></div>
+    <section className="panel calendar-panel"><div className="panel-toolbar"><div className="toolbar-left"><div className="segmented"><button className={mode === 'day' ? 'selected' : ''} onClick={() => setMode('day')}>Giorno</button><button className={mode === 'week' ? 'selected' : ''} onClick={() => setMode('week')}>Settimana</button></div><button className="icon-button bordered" title="Precedente" aria-label="Periodo precedente" onClick={() => step(-1)}><ChevronLeft /></button><button className="icon-button bordered" title="Successivo" aria-label="Periodo successivo" onClick={() => step(1)}><ChevronRight /></button><Button variant="secondary" onClick={() => setDate(wallDate(romeToday(), '12:00'))}>Oggi</Button><div className="calendar-popover-wrap"><Button variant="secondary" onClick={() => setCalendarOpen(open => !open)} aria-expanded={calendarOpen} aria-label="Apri calendario"><CalendarDays size={16} /> Scegli data</Button>{calendarOpen && <CalendarPopover current={date} onSelect={setDate} onClose={() => setCalendarOpen(false)} />}</div></div><div className="toolbar-right">{isProfessional ? <span className="agenda-practitioner-label">Professionista: <strong>{practitionerName(boot.practitioners[0] ?? { name: effectivePractitioners[0], practitioner_name: 'Mio profilo' } as Practitioner)}</strong></span> : <><PractitionerMultiSelect practitioners={roster} selected={selectedPractitioners} onChange={setSelectedPractitioners} /><select aria-label="Professionista" value={selectedPractitioners.length === 1 ? selectedPractitioners[0] : isAll ? 'all' : selectedPractitioners.join(',')} onChange={e => { const val = e.target.value; setSelectedPractitioners(val === 'all' || !val ? [] : [val]) }} style={{ position: 'absolute', opacity: 0, pointerEvents: 'none', width: 0, height: 0, margin: 0, padding: 0 }} tabIndex={-1}><option value="all">Tutti i professionisti</option>{roster.map(p => <option key={p.name} value={p.name}>{practitionerName(p)}</option>)}</select></>}<button className="icon-button bordered" title="Aggiorna" aria-label="Aggiorna agenda" onClick={() => setReload(x => x + 1)}><RefreshCw /></button></div></div>
+      {error && <p className="inline-error" role="alert">{error}</p>}{slotError && <p className="inline-error" role="status">{slotError}</p>}
+      {loading ? <div className="calendar-loading" role="status">Caricamento agenda…</div> : !resources.length ? <Empty title="Nessun professionista disponibile" detail="Verifica l'assegnazione al centro selezionato." /> : mode === 'week' ? <WeekGrid days={days.map(iso)} resources={resources} rows={displayedRows} slots={slots} schedules={schedules} onSelect={setSelected} onBook={openSlot} /> : <div className="calendar-wrap"><DaySlotContext.Provider value={{cells:daySlots,openSlot,resourceLabels:new Map(resources.map(r=>[r.id,[r.title,r.centerLabel].filter(Boolean).join(' · ')]))}}><Calendar components={{timeSlotWrapper:DaySlotCell}} localizer={localizer} culture="it" events={events} resources={resources} resourceIdAccessor="id" resourceTitleAccessor={r => [r.title,r.centerLabel].filter(Boolean).join(' · ')} view={Views.DAY} date={date} onNavigate={setDate} onView={v => setMode(v === Views.WEEK ? 'week' : 'day')} toolbar={false} popup min={dayMin} max={dayMax} step={30} timeslots={2} startAccessor="start" endAccessor="end" onSelectEvent={e => setSelected(e.row)} eventPropGetter={e => eventAppearance(e.row)} messages={{ noEventsInRange: 'Nessuna seduta nel periodo', showMore: count => `+ ${count} altre`, allDay: 'Tutto il giorno' }} /></DaySlotContext.Provider></div>}
+    </section>{booking && <BookingInCenter boot={boot} center={bookingCenter} onCenter={value => { setBookingCenter(value); setBookingSlot(null); setBookingPractitioner('') }} initialSlot={bookingSlot} onClose={() => setBooking(false)} onSuccess={refresh} feedback={feedback} date={bookingSlot?.appointment_date || iso(date)} initialPractitioner={bookingPractitioner} />}{selected && <SiteContext boot={boot} financeBoot={financeBoot} withFinance center={selected.cc_center} title="Seduta" onClose={()=>setSelected(null)}>{(site,f)=><AppointmentDetail row={selected} boot={site} center={selected.cc_center} onClose={() => setSelected(null)} onSuccess={refresh} feedback={feedback} financeBoot={f} onOpenPatientPayments={onOpenPatientPayments} onOpenDayClosure={d => { setClosureCenter(selected.cc_center); setSelected(null); setDayClosureInitialDate(d); setDayClosureOpen(true) }} />}</SiteContext>}{dayClosureOpen && <SiteContext boot={boot} center={closureCenter} title="Chiudi la mia giornata" onClose={()=>setDayClosureOpen(false)}>{site=><DayClosureModal boot={site} center={closureCenter} initialDate={dayClosureInitialDate} onClose={() => setDayClosureOpen(false)} onSuccess={() => { setDayClosureOpen(false); refresh() }} feedback={feedback} />}</SiteContext>}</>
 }
 
-function Booking({ boot, center, onClose, onSuccess, feedback, date, initialPractitioner = '' }: { boot: Boot; center: string; onClose: () => void; onSuccess: () => void; feedback: Feedback; date: string; initialPractitioner?: string }) {
+type BookingProps = { boot: Boot; center:string; onCenter:(center:string) => void; initialSlot: AgendaSlot | null; onClose: () => void; onSuccess: () => void; feedback: Feedback; date: string; initialPractitioner?: string }
+
+function SiteContext({boot,center,title,onClose,financeBoot,withFinance=false,children}: {
+  boot:Boot; center:string; title:string; onClose:()=>void; financeBoot?:FinanceBoot|null; withFinance?:boolean
+  children:(site:Boot,finance:FinanceBoot|null)=>React.ReactNode
+}) {
+  const [remote,setRemote] = useState<{boot:Boot;finance:FinanceBoot|null} | null>(null)
+  const [error,setError] = useState('')
+  useEffect(() => {
+    let live = true
+    setError(''); setRemote(null)
+    if (center !== boot.center) Promise.all([
+      ops<Boot>('workspace.bootstrap', {center}),
+      withFinance ? finance<FinanceBoot>('reporting.bootstrap',{center}).catch(()=>null) : null
+    ]).then(([b,f])=>{if(live)setRemote({boot:b.is_manager && !b.roles.includes('CC Manager') ? {...b,roles:[...b.roles,'CC Manager']} : b,finance:f})}).catch(e=>{if(live)setError(getError(e))})
+    return () => { live=false }
+  }, [boot.center, center, withFinance])
+  if(boot.center===center)return <>{children(boot,financeBoot || null)}</>
+  if(remote?.boot.center===center)return <>{children(remote.boot,remote.finance)}</>
+  return <Modal title={title} onClose={onClose}>{error ? <FormError error={error} /> : <p role="status">Caricamento della sede…</p>}</Modal>
+}
+
+function BookingInCenter(props:BookingProps) {
+  return <SiteContext boot={props.boot} center={props.center} title="Nuova prenotazione" onClose={props.onClose}>{site=><Booking key={props.center} {...props} boot={site}/>}</SiteContext>
+}
+
+function Booking({ boot, center, onCenter, initialSlot, onClose, onSuccess, feedback, date, initialPractitioner = '' }: BookingProps) {
   const keys = useRef<Record<string, string>>({})
+  const canAssign = boot.roles.includes('CC Manager') || Boolean(boot.is_manager)
+  const [assignment,setAssignment] = useState<{patient:string; practitioner:string} | null>(null)
   const [patient, setPatient] = useState(boot.patients[0]?.name ?? '')
   const [practitioner, setPractitioner] = useState(initialPractitioner || boot.practitioners[0]?.name || '')
-  const [service, setService] = useState(boot.services[0]?.name ?? '')
+  const [service, setService] = useState(() => boot.services.find(s => (!initialSlot || initialSlot.services.includes(s.name)) && (!s.allowed_practitioners?.length || s.allowed_practitioners.includes(initialPractitioner || boot.practitioners[0]?.name)))?.name || '')
   const [day, setDay] = useState(date)
-  const [clock, setClock] = useState('09:00')
+  const [clock, setClock] = useState(initialSlot?.appointment_time.slice(0,5) || '09:00')
+  const scopedSlot = initialSlot && initialSlot.practitioner === practitioner && initialSlot.appointment_date === day && initialSlot.appointment_time.slice(0,5) === clock ? initialSlot : null
+  const eligible = boot.services.filter(s => (!s.allowed_practitioners?.length || s.allowed_practitioners.includes(practitioner)) && (!scopedSlot || scopedSlot.services.includes(s.name)))
+  const effectiveService = eligible.find(s => s.name === service)?.name || ''
+  const [query,setQuery] = useState('')
+  const [matches,setMatches] = useState<Patient[]>([])
+  const [searchError,setSearchError] = useState('')
+  useEffect(() => {
+    let live = true
+    setMatches([]); setSearchError('')
+    if(!query.trim()) return
+    const timer=setTimeout(() => ops<{patients:Patient[]}>('workspace.patient_search', {center,query}).then(data => { if(live) setMatches(data.patients) }).catch(e => { if(live) setSearchError(getError(e)) }),200)
+    return () => { live=false; clearTimeout(timer) }
+  }, [query,center])
+  const patientOptions = [...new Map([...boot.patients,...matches].map(p => [p.name,p])).values()]
   const [reason, setReason] = useState('')
   const [packageName, setPackageName] = useState('')
   const { busy, error, run } = useAction(feedback, onSuccess)
-  const selectedService = boot.services.find(s => s.name === service)
+  const selectedService = eligible.find(s => s.name === effectiveService)
   const packages = boot.packages.filter(r => r.patient === patient && r.service_item === selectedService?.cc_service_item && (!r.practitioner || r.practitioner === practitioner) && Number(r.available) > 0)
   const selectedPackage = packages.find(p => String(p.name) === packageName)
   const duration = selectedService?.duration ?? 60
@@ -308,12 +392,18 @@ function Booking({ boot, center, onClose, onSuccess, feedback, date, initialPrac
   const packageUnitsAfter = selectedPackage ? Math.max(0, packageUnitsAvailable - 1) : 0
   const amountDue = selectedPackage ? 0 : listPrice
 
+  const assignPatient = canAssign && assignment?.patient === patient && assignment?.practitioner === practitioner
   const submit = () => {
-    const payload = { patient, practitioner, center, appointment_type: service, appointment_date: day, appointment_time: clock, patient_package: packageName || null, reason: reason.trim() || 'Prenotazione ordinaria' }
+    const payload = { patient, practitioner, center, ...(assignPatient ? {assign_patient:1} : {}), appointment_type: effectiveService, appointment_date: day, appointment_time: clock, patient_package: selectedPackage?.name || null, reason: reason.trim() || 'Prenotazione ordinaria' }
     const key = JSON.stringify(payload)
     return run(() => schedule('booking.book', { ...payload, request_key: keys.current[key] ??= requestKey() }, true), 'Prenotazione registrata.')
   }
-  return <Modal title="Nuova prenotazione" onClose={onClose}><form onSubmit={e => { e.preventDefault(); void submit() }}><div className="form-grid"><SearchableSelect label="Paziente" options={boot.patients.map(p => ({ value: p.name, label: demoPatient(p.name, p.patient_name, p.first_name, p.last_name) }))} value={patient} onChange={setPatient} required /><SearchableSelect label="Professionista" options={boot.practitioners.map(p => ({ value: p.name, label: practitionerName(p) }))} value={practitioner} onChange={setPractitioner} required /><SearchableSelect label="Servizio" options={boot.services.map(s => ({ value: s.name, label: serviceLabel(s.cc_service_label) || s.name }))} value={service} onChange={setService} required /><SearchableSelect label="Pacchetto" options={packages.map(p => ({ value: String(p.name), label: `${demoText(p.label || p.name)} · ${availableUnitLabel(Number(p.available))}` }))} value={packageName} onChange={setPackageName} empty="Nessun pacchetto" /><Field label="Data" required><DateInput value={day} onChange={setDay} required /></Field><Field label="Ora" required><Time24Input value={clock} onChange={setClock} required /></Field></div>
+  return <Modal title="Nuova prenotazione" onClose={onClose}><form onSubmit={e => { e.preventDefault(); void submit() }}><div className="form-grid"><Field label="Sede"><select value={center} onChange={e => onCenter(e.target.value)}>{boot.centers.map(c => <option key={c.name} value={c.name}>{centerNameFor(c.name,boot.centers)}</option>)}</select></Field><SearchableSelect label="Paziente" onQueryChange={setQuery} options={patientOptions.map(p => ({ value: p.name, searchText:p.name, label: demoPatient(p.name, p.patient_name, p.first_name, p.last_name) }))} value={patient} onChange={value => { setPatient(value); setAssignment(null) }} required /><SearchableSelect label="Professionista" options={boot.practitioners.map(p => ({ value: p.name, label: practitionerName(p) }))} value={practitioner} onChange={value => { setPractitioner(value); setAssignment(null) }} required /><SearchableSelect label="Servizio" options={eligible.map(s => ({ value: s.name, label: serviceLabel(s.cc_service_label) || s.name }))} value={effectiveService} onChange={setService} required /><SearchableSelect label="Pacchetto" options={packages.map(p => ({ value: String(p.name), label: `${demoText(p.label || p.name)} · ${availableUnitLabel(Number(p.available))}` }))} value={packageName} onChange={setPackageName} empty="Nessun pacchetto" /><Field label="Data" required><DateInput value={day} onChange={setDay} required /></Field><Field label="Ora" required><Time24Input value={clock} onChange={setClock} required /></Field></div>
+  {canAssign && <div className="booking-assignment">
+    <label className="settings-check"><input type="checkbox" checked={Boolean(assignPatient)} disabled={!patient || !practitioner}
+      onChange={event => setAssignment(event.target.checked ? {patient,practitioner} : null)} /> Assegna il paziente a questo professionista</label>
+    <p className="scope-note">Puoi prenotare la seduta mantenendo le assegnazioni attuali. Se selezioni la casella, il professionista verrà aggiunto alle assegnazioni attive del paziente in questa sede.</p>
+  </div>}
   <div className="booking-summary-card">
     <div className="booking-summary-row"><span><strong>Servizio:</strong> {serviceLabel(selectedService?.cc_service_label) || selectedService?.name || '—'}</span><span><strong>Durata:</strong> {duration} min</span></div>
     <div className="booking-summary-row"><span><strong>Tariffa corrente di listino:</strong> {listPrice != null ? money(listPrice, currency) : '—'}</span><span><strong>{!selectedPackage && duration === 45 && listPrice === 44 && currency === 'EUR' ? 'Tariffa della seduta (da pagare alla seduta):' : 'Importo previsto per la seduta:'}</strong> <strong style={{ color: amountDue === 0 ? '#15803d' : '#0f172a' }}>{amountDue != null ? money(amountDue, currency) : '—'}</strong></span></div>
@@ -327,7 +417,7 @@ function Booking({ boot, center, onClose, onSuccess, feedback, date, initialPrac
       </div>
     )}
   </div>
-  <Field label="Nota organizzativa (facoltativa)"><textarea value={reason} onChange={e => setReason(e.target.value)} maxLength={2000} rows={3} /></Field><FormError error={error} /><div className="form-actions"><Button type="button" variant="secondary" onClick={onClose}>Annulla</Button><Button disabled={busy || !patient || !practitioner || !service} type="submit">{busy ? 'Salvataggio…' : 'Conferma prenotazione'}</Button></div></form></Modal>
+  <Field label="Nota organizzativa (facoltativa)"><textarea value={reason} onChange={e => setReason(e.target.value)} maxLength={2000} rows={3} /></Field><FormError error={error || searchError} /><div className="form-actions"><Button type="button" variant="secondary" onClick={onClose}>Annulla</Button><Button disabled={busy || !patient || !practitioner || !effectiveService} type="submit">{busy ? 'Salvataggio…' : 'Conferma prenotazione'}</Button></div></form></Modal>
 }
 
 
@@ -351,7 +441,7 @@ function AppointmentDetail({
   feedback: Feedback;
   onOpenDayClosure?: (date: string) => void;
   financeBoot?: FinanceBoot | null;
-  onOpenPatientPayments?: (patientId: string) => void;
+  onOpenPatientPayments?: (patientId: string, site:string) => void;
 }) {
   const overrideKeys = useRef<Record<string, string>>({})
   const [tab, setTab] = useState<'Seduta' | 'Storico' | 'Note'>('Seduta')
@@ -501,7 +591,7 @@ function AppointmentDetail({
           className="payment-link-btn"
           onClick={() => {
             onClose()
-            onOpenPatientPayments(row.patient)
+            onOpenPatientPayments(row.patient,center)
           }}
         >
           Registra incasso / Apri situazione pagamenti →
@@ -792,7 +882,9 @@ export function Professionals({ boot, center }: { boot: Boot; center: string }) 
   </>
 }
 
-export function ServiceCatalog({ boot, center }: { boot: Boot; center: string }) {
+export function ServiceCatalog({ boot, center, feedback, refreshBoot }: Context & {refreshBoot:()=>Promise<void>}) {
+  const canConfigure = boot.roles.includes('CC Manager')
+  const [settings,setSettings] = useState(false)
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState<(typeof boot.services)[number] | null>(null)
   const search = query.trim().toLocaleLowerCase('it-IT')
@@ -801,9 +893,10 @@ export function ServiceCatalog({ boot, center }: { boot: Boot; center: string })
   const configuredModes = new Set(firstMeeting.map(service => service.configured_first_meeting_mode || service.public_first_meeting_mode))
   const missingModes = !configuredModes.has('sede') || !configuredModes.has('online')
   const paid = boot.services.filter(service => !service.configured_first_meeting_mode && !service.public_first_meeting_mode && /^(?:Seduta|Seduta successiva|Seduta psicologica(?: successiva)?)$/i.test(String(service.cc_service_label || service.name).trim()) && Number(service.duration) === 45 && Number(service.cc_price_snapshot) === 44 && service.cc_currency_snapshot === 'EUR')
-  const catalog = [...(firstMeeting.length ? [{...firstMeeting[0], cc_service_label: 'Primo colloquio conoscitivo'}] : []), ...(paid.length ? [{...paid[0], cc_service_label: 'Seduta'}] : [])]
+  const catalog = [...(firstMeeting.length ? [{...firstMeeting[0], cc_service_label: 'Primo colloquio conoscitivo'}] : []), ...boot.services.filter(s => !firstMeeting.includes(s)).map(s=>({...s,cc_service_label:serviceLabel(s.cc_service_label || s.name)}))]
   const services = catalog.filter(service => `${service.cc_service_label} ${(service.configured_first_meeting_mode || service.public_first_meeting_mode) ? firstMeeting.map(item => item.configured_first_meeting_mode || item.public_first_meeting_mode).join(' ') : ''}`.toLocaleLowerCase('it-IT').includes(search))
 
+  if (settings && canConfigure) return <ServiceSettings center={center} feedback={feedback} onSaved={refreshBoot} onBack={()=>setSettings(false)} />
   if (selected) {
     return <article className="panel service-detail-page" role="dialog" aria-label={demoText(selected.cc_service_label || selected.name)}>
       <header className="patient-page-header">
@@ -823,12 +916,12 @@ export function ServiceCatalog({ boot, center }: { boot: Boot; center: string })
           <div><dt>Tariffa corrente per prenotazione</dt><dd>{money(selected.cc_price_snapshot, selected.cc_currency_snapshot || 'EUR')}</dd></div>
         </dl>
         <p className="scope-note">Tariffa valida per le nuove prenotazioni. Le sedute già fissate conservano la tariffa registrata al momento della prenotazione.</p>
-        {boot.roles.includes('CC Manager') && <p className="scope-note">Per modificare durata, tariffa o abilitazione di questo servizio, consulta <strong>Archivi → Catalogo</strong>.</p>}
+        {boot.roles.includes('CC Manager') && <p className="scope-note"><button type="button" className="patient-back" onClick={()=>setSettings(true)}>Configura servizi</button></p>}
       </div>
     </article>
   }
 
-  return <><Heading eyebrow="OPERATIVITÀ" title="Servizi e professionisti" subtitle="Servizi disponibili nel centro selezionato e professionisti associati." />
+  return <><Heading eyebrow="OPERATIVITÀ" title="Servizi e professionisti" subtitle="Servizi disponibili nel centro selezionato e professionisti associati." action={canConfigure && <Button onClick={()=>setSettings(true)}>Configura servizi</Button>} />
     <section className="panel">{boot.roles.includes('CC Manager') && (missingModes || !paid.length) && <details className="catalog-diagnostics"><summary>Verifica configurazione servizi</summary>{missingModes && <p>Verifica entrambe le modalità del primo colloquio nel catalogo.</p>}{!paid.length && <p>Seduta 45 minuti / 44 € non configurata correttamente nel catalogo.</p>}</details>}<div className="panel-toolbar"><div className="panel-title"><h2>Servizi del centro</h2><p>{centerNameFor(center, boot.centers)} · {services.length === catalog.length ? `${catalog.length} ${catalog.length === 1 ? 'servizio' : 'servizi'}` : `${services.length} di ${catalog.length} servizi trovati`} · tariffe e durate del catalogo servizi.</p></div><label className="search-inline"><Search size={17} /><input type="search" value={query} onChange={e => setQuery(e.target.value)} aria-label="Cerca servizi" placeholder="Cerca servizio" /></label></div><DataTable rows={services as unknown as Row[]} emptyTitle={query ? 'Nessun servizio trovato' : 'Nessun elemento'} emptyDetail={query ? 'Modifica la ricerca o azzera i filtri.' : 'Nessun servizio disponibile per questo centro.'} columns={[{ key: 'cc_service_label', label: 'Servizio', render: (value, row) => <strong>{demoText(value || row.name)}</strong> }, { key: 'duration', label: 'Durata', render: value => value == null ? 'Da definire' : `${String(value)} min` }, { key: 'cc_price_snapshot', label: 'Tariffa', render: (value, row) => (row.configured_first_meeting_mode || row.public_first_meeting_mode) ? 'Gratis' : money(value, String(row.cc_currency_snapshot || 'EUR')) }]} onRow={row => setSelected(row as unknown as typeof selected)} /></section>
     <section className="panel catalog-practitioners"><div className="panel-toolbar"><div className="panel-title"><h2>Professionisti del centro</h2><p>Professionisti abilitati a operare nella sede selezionata.</p></div></div><div className="schedule-grid">{boot.practitioners.map(practitioner => <article className="schedule-card" key={practitioner.name}><span className="avatar">{practitionerName(practitioner).slice(0, 2).toLocaleUpperCase('it-IT')}</span><h3>{practitionerName(practitioner)}</h3><Chip tone="good">Attivo nel centro</Chip></article>)}</div>{!boot.practitioners.length && <Empty title="Nessun professionista attivo" />}</section>
   </>

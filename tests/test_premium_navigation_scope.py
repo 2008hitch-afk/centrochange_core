@@ -100,10 +100,16 @@ class NavigationScopeTests(unittest.TestCase):
             return names
         if doctype == 'CC Center Membership':
             return self.memberships[filters['center']]
+        if doctype == 'User':
+            return filters['name'][1]
         if doctype == 'Healthcare Practitioner':
-            return [row for row in self.practitioners
-                    if row.name in filters['name'][1]
-                    and row.status == filters['status']]
+            rows = [row for row in self.practitioners if row.status == filters['status']]
+            if 'user_id' in filters:
+                rows = [row for row in rows if row.user_id in filters['user_id'][1]]
+            if 'name' in filters:
+                names = filters['name'][1] if isinstance(filters['name'], list) else [filters['name']]
+                rows = [row for row in rows if row.name in names]
+            return rows
         if doctype == 'Mode of Payment':
             return []
         return []
@@ -120,9 +126,9 @@ class NavigationScopeTests(unittest.TestCase):
             return rows
         return []
 
-    def test_manager_bootstrap_only_contains_selected_center_patients(self):
-        self.assertEqual([row.name for row in self.workspace.bootstrap('CENTRO-A')['patients']], ['PAT-A'])
-        self.assertEqual([row.name for row in self.workspace.bootstrap('CENTRO-B')['patients']], ['PAT-B'])
+    def test_manager_bootstrap_contains_global_patient_master(self):
+        self.assertEqual([row.name for row in self.workspace.bootstrap('CENTRO-A')['patients']], ['PAT-A', 'PAT-B'])
+        self.assertEqual([row.name for row in self.workspace.bootstrap('CENTRO-B')['patients']], ['PAT-A', 'PAT-B'])
 
     def test_bootstrap_labels_are_scoped_and_identifiers_remain_canonical(self):
         first = self.workspace.bootstrap('CENTRO-A')
@@ -133,18 +139,20 @@ class NavigationScopeTests(unittest.TestCase):
                          [('PRO-A', 'Dott.ssa Rossi')])
         self.assertEqual([(row.name, row.practitioner_name) for row in second['practitioners']],
                          [('PRO-B', 'Dott. Bianchi')])
-        self.assertNotIn('PAT-B', [row.name for row in first['patients']])
-        self.assertNotIn('PAT-A', [row.name for row in second['patients']])
+        self.assertEqual(first['patients'], second['patients'])
 
-    def test_manager_search_only_contains_selected_center_patients(self):
-        self.assertEqual([row['name'] for row in self.workspace.patient_search('CENTRO-A')['patients']], ['PAT-A'])
-        self.assertEqual([row['name'] for row in self.workspace.patient_search('CENTRO-B')['patients']], ['PAT-B'])
-        self.assertEqual(self.workspace.patient_search('CENTRO-A', 'Paziente B')['patients'], [])
+    def test_manager_search_contains_global_patients_marks_local_assignments(self):
+        for center, own in [('CENTRO-A', 'PAT-A'), ('CENTRO-B', 'PAT-B')]:
+            rows = self.workspace.patient_search(center)['patients']
+            self.assertEqual([(r['name'], r['active_assignment']) for r in rows],
+                             [(p, p == own) for p in ('PAT-A', 'PAT-B')])
+        self.assertEqual(self.workspace.patient_search('CENTRO-A', 'Paziente B')['patients'][0]['name'], 'PAT-B')
         with self.assertRaises(Denied):
             self.workspace.patient_search('CENTRO-NON-OPERATIVO', 'Paziente')
 
     def test_patient_name_projection_uses_existing_fields_without_widening_scope(self):
-        with patch.object(self.frappe, 'get_list', wraps=self.get_list) as query:
+        self.manager = False
+        with patch.object(self.frappe, 'get_all', wraps=self.get_list) as query:
             boot = self.workspace.bootstrap('CENTRO-A')
             found = self.workspace.patient_search('CENTRO-A', 'Giulia')
         self.assertEqual([(row.name, row.first_name, row.last_name) for row in boot['patients']],
@@ -200,6 +208,7 @@ class NavigationScopeTests(unittest.TestCase):
         self.assertEqual(result['appointments'][0].patient_last_name, 'Neri')
 
     def test_empty_assignment_and_disabled_user_fail_closed(self):
+        self.manager = False
         self.assignments['CENTRO-A'] = []
         self.assertEqual(self.workspace.bootstrap('CENTRO-A')['patients'], [])
         self.assertEqual(self.workspace.patient_search('CENTRO-A')['patients'], [])
@@ -207,12 +216,12 @@ class NavigationScopeTests(unittest.TestCase):
         with self.assertRaises(Denied):
             self.workspace.patient_search('CENTRO-A')
 
-    def test_manager_historical_search_does_not_enter_operational_bootstrap(self):
+    def test_manager_can_select_an_unassigned_patient_without_creating_an_assignment(self):
         self.assignments['CENTRO-A'] = []
         self.historical_assignments['CENTRO-A'] = ['PAT-A']
-        self.assertEqual(self.workspace.bootstrap('CENTRO-A')['patients'], [])
+        self.assertEqual([r.name for r in self.workspace.bootstrap('CENTRO-A')['patients']], ['PAT-A', 'PAT-B'])
         result = self.workspace.patient_search('CENTRO-A')['patients']
-        self.assertEqual([(row['name'], row['active_assignment']) for row in result], [('PAT-A', False)])
+        self.assertEqual([(r['name'], r['active_assignment']) for r in result], [('PAT-A', False), ('PAT-B', False)])
         self.assertFalse(self.workspace.require_history_context('PAT-A', 'CENTRO-A'))
         self.manager = False
         self.assertEqual(self.workspace.patient_search('CENTRO-A')['patients'], [])
@@ -282,11 +291,12 @@ class NavigationScopeTests(unittest.TestCase):
         self.assertNotIn('MUST_NOT_LEAK', str(result))
 
     def test_patient_history_checks_context_before_querying_assignments(self):
+        self.manager = False
         with patch.object(self.workspace, 'require_context', side_effect=Denied('foreign')), \
              patch.object(self.workspace, 'current_rows', return_value=[]) as rows:
             with self.assertRaises(Denied):
                 self.workspace.patient_history('PAT-B', 'CENTRO-A')
-        self.assertEqual(rows.call_count, 1)
+        self.assertEqual(rows.call_count, 0)
 
     def test_agenda_untruncated_over_500_and_patient_history_pagination(self):
         import datetime

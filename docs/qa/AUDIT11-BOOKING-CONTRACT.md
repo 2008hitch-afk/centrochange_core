@@ -27,7 +27,7 @@ Spacious light surface, Centro Change identity, rounded selectable cards, focuse
 
 ## 3. Business rules / security
 
-Only `sede` and `online`, only `Marco` and `Francesca`. The two services are **Primo colloquio conoscitivo — 20 minutes — Gratis** and **Seduta — 45 minutes — 44 €**. In sede and Online are modes of the first service, not additional services. The public flow books exactly one free meeting; the secretary books the paid session separately after the meeting. The information box may explain both moments, but 44 € must never be presented as the amount due for the public booking.
+Only `sede` and `online`, only `Marco` and `Francesca`. The public flow offers one free 20-minute meeting. Internal sessions and prices are managed by staff. The guest form accepts an optional residential address (including partial entries) and omits gender. [Current Owner contract](https://github.com/2008hitch-afk/centrochange_core/issues/211).
 
 Enforce server-side:
 - Mapping exists for two different Appointment Type IDs, private and operator-controlled, not Guest-provided.

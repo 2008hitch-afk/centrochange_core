@@ -15,7 +15,7 @@ def run():
         slots=available_slots('Marco',frappe.utils.add_days(frappe.utils.nowdate(),7),mode='sede')['slots']
         assert len(slots)>1
         suffix=frappe.generate_hash(length=12)
-        payload={'route':'Marco','mode':'sede','first_name':'SYNTHETIC Conferma','last_name':'Test','email':suffix+'@example.invalid','sex':'Other','appointment_date':slots[0]['date'],'appointment_time':slots[0]['time'],'request_key':'confirmation-'+suffix}
+        payload={'route':'Marco','mode':'sede','first_name':'SYNTHETIC Conferma','last_name':'Test','email':suffix+'@example.invalid','appointment_date':slots[0]['date'],'appointment_time':slots[0]['time'],'request_key':'confirmation-'+suffix}
         result=first_meeting(**payload);assert result['confirmation']['state']=='Simulated Sent'
         assert first_meeting(**payload)['replay']
         outbox=frappe.get_doc('CC Booking Confirmation',{'appointment':result['name']})
