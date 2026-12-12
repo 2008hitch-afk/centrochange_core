@@ -500,7 +500,7 @@
 .report-donut small {font-size:12px;font-weight:400;}
 
 /* Each date shares its time origin with the practitioner's hour axis. */
-.week-cell { position:relative }
+.week-cell { position:relative; isolation:isolate }
 .week-cell .week-day-status { position:absolute; inset:4px 8px auto; max-height:54px; overflow:auto }
 .week-cell .week-sessions { position:absolute; top:66px; left:8px; right:8px; margin:0; background:repeating-linear-gradient(to bottom,transparent 0,transparent calc(var(--week-tick-height) - 1px),#eef3f7 calc(var(--week-tick-height) - 1px),#eef3f7 var(--week-tick-height)) }
 .week-slot { position:absolute; left:0; right:0; border-bottom:1px solid #eef3f7; pointer-events:none }

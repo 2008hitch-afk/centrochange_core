@@ -833,6 +833,45 @@ test('211 agenda multisede mantiene colori, geometria e contesto di ogni slot',a
   expect(await daily.evaluate(colors)).toBe('rgb(220, 117, 164)')
 })
 
+test('211 agenda mobile: gli slot che scorrono sotto la colonna fissa non ricevono click', async ({page}) => {
+  await page.setViewportSize({width:390,height:844})
+  await page.clock.setFixedTime(new Date('2026-11-02T12:00:00+01:00'))
+  await mockApi(page, [], true, {}, {}, [])
+  const days = ['2026-11-06','2026-11-07','2026-11-08']
+  const slots = days.map(appointment_date => ({
+    center:boot.center,practitioner:'PR-001',appointment_date,appointment_time:'10:00',services:['SERV-001']
+  }))
+  await page.route('**/api/method/centrochange_core.operations.workspace.agenda_slots*',route=>
+    route.fulfill({json:{message:{slots}}}))
+  await page.goto('./#Agenda')
+  const grid=page.getByRole('region',{name:'Agenda settimanale'})
+  await expect(grid.locator('.week-add')).toHaveCount(3)
+  const hit = await grid.evaluate(element => {
+    element.scrollIntoView({block:'start'})
+    const sticky=element.querySelector('.week-professional')!
+    const friday=element.querySelector('.week-add')!
+    const fixed=sticky.getBoundingClientRect(), initial=friday.getBoundingClientRect()
+    element.scrollLeft += initial.left + initial.width/2 - (fixed.left + fixed.width/2)
+    const covered=friday.getBoundingClientRect(), col=sticky.getBoundingClientRect()
+    const x=covered.left+covered.width/2, y=covered.top+covered.height/2
+    const target=document.elementFromPoint(x,y)
+    return {x,y,covers:x>col.left && x<col.right && y>col.top && y<col.bottom,
+      professional:Boolean(target?.closest('.week-professional')), ghost:Boolean(target?.closest('.week-add'))}
+  })
+  expect(hit.covers).toBe(true)
+  expect(hit.ghost).toBe(false)
+  expect(hit.professional).toBe(true)
+  await page.mouse.click(hit.x,hit.y)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  for(const date of days.slice(1)) {
+    await grid.locator(`.week-cell[data-date="${date}"] .week-add`).click()
+    const dialog=page.getByRole('dialog',{name:'Nuova prenotazione'})
+    await expect(dialog.getByLabel(/^Data/).first()).toHaveValue(date.split('-').reverse().join('/'))
+    await expect(dialog.getByLabel(/^Ora/)).toHaveValue('10:00')
+    await dialog.getByRole('button',{name:'Chiudi'}).click()
+  }
+})
+
 test('211 giorno offre gli inizi effettivi anche fra due tacche o fuori 07–21', async ({page}) => {
   await mockApi(page)
   const times = ['06:35','09:00','09:15','09:20','09:40','22:12']

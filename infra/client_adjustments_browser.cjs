@@ -107,6 +107,18 @@ async function choose(dialog, field, value) {
   await options.getByRole('option').nth(target).click()
 }
 
+async function assertTariffColors(events, colors) {
+  await events.nth(1).waitFor()
+  const actual = await events.evaluateAll(nodes => nodes.map(node => ({
+    top:node.getBoundingClientRect().top, color:getComputedStyle(node).borderLeftColor
+  })).sort((a,b)=>a.top-b.top).map(event=>event.color))
+  const expected = colors.map(color => {
+    assert.match(color,/^#[a-f0-9]{6}$/i)
+    return 'rgb('+color.slice(1).match(/../g).map(c=>parseInt(c,16)).join(', ')+')'
+  })
+  assert.deepEqual(actual,expected)
+}
+
 async function agenda(page, fixture) {
   stage = 'agenda resources and weekend'
   await page.getByRole('combobox', {name:'Sede agenda'}).selectOption(fixture.site)
@@ -148,7 +160,8 @@ async function agenda(page, fixture) {
   await page.setViewportSize({width:1440,height:960})
 
   stage = 'native appointment and prefilled venue'
-  const plus = selected.locator('.week-add').first()
+  const dayCell = selected.locator('.week-cell[data-date="' + fixture.date + '"]')
+  const plus = dayCell.locator('.week-slot[data-time="09:00"] .week-add')
   const choice = await plus.evaluate(button => {
     const slot = button.closest('.week-slot'), cell = button.closest('.week-cell')
     const bounds = button.getBoundingClientRect(), container = slot.getBoundingClientRect()
@@ -188,10 +201,13 @@ async function agenda(page, fixture) {
       Number(row.cc_price_snapshot)===39 && Number(row.duration)===45
   }, {appointment,day:choice.day,time:choice.time,site:fixture.site,practitioner:fixture.practitioner,patient:fixture.patient})
   assert.equal(preserved, true)
-  const event = selected.locator('.week-event').filter({ has: page.locator('time') }).first()
-  await event.waitFor()
+  stage = 'configured tariff colours in weekly agenda'
+  await assertTariffColors(dayCell.locator('.week-event'),fixture.colors)
   await grid.evaluate(el => {el.scrollLeft=0; el.scrollTop=0})
   await capture(page, grid, 'agenda-desktop.png')
+  stage = 'configured tariff colours in daily agenda'
+  await page.getByRole('button',{name:'Giorno',exact:true}).click()
+  await assertTariffColors(page.locator('.rbc-event'),fixture.colors)
 }
 
 async function catalog(page) {

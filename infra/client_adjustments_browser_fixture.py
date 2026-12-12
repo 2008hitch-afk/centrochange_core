@@ -3,12 +3,15 @@ import json
 import logging
 import secrets
 from calendar import day_name
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import frappe
 from frappe.utils.password import update_password
 from centrochange_core.scheduling.availability import set_schedule
+from centrochange_core.scheduling.booking import book
 from centrochange_core.security.lifecycle import set_assignment
-from centrochange_core.service_settings import save_center, settings
+from centrochange_core.service_settings import GREEN, PINK, save_center, settings
 
 
 def prepare():
@@ -25,20 +28,29 @@ def prepare():
     practitioner = frappe.db.get_value("Healthcare Practitioner", {"user_id": users["professional"]["user"]}, "name")
     patient = frappe.db.get_value("CC Patient Assignment", {"practitioner": practitioner, "center": center, "active": 1}, "patient")
     assert practitioner and patient
-    prices = {int(s["price"]): s["name"] for s in settings()["services"]
+    prices = {int(s["price"]): s for s in settings()["services"]
               if not s["first_meeting"] and s["internal_visible"] and s["price"] in (39, 44)}
     assert set(prices) == {39, 44}
+    assert prices[44]["color"].upper() == GREEN and prices[39]["color"].upper() == PINK
     site = save_center("Sede sintetica browser", "Indirizzo dimostrativo CI", [
         {"weekday": i, "start": "09:00", "end": "13:00"} for i in range(7)
-    ], True, [practitioner], list(prices.values()))["name"]
+    ], True, [practitioner], [row["name"] for row in prices.values()])["name"]
     assert not frappe.db.exists("CC Public Booking Route", {"center": site})
     set_schedule(practitioner, site, [
         {"day": day, "from_time": "09:00", "to_time": "13:00"} for day in day_name
     ], "Collaudo browser isolato")
     set_assignment(patient, site, practitioner, 1, "Collaudo browser isolato")
+    # The agenda advances one week from today. Its day and week views therefore
+    # show the same two real appointments at 09:00 and 11:00 on the reference day.
+    day = datetime.now(ZoneInfo("Europe/Rome")).date() + timedelta(days=7)
+    regular = book(patient, practitioner, site, prices[44]["name"], day, "11:00",
+                   "qa211-green-browser", "Tariffa ordinaria sintetica")
+    rate = frappe.db.get_value("Patient Appointment", regular["name"], "cc_price_snapshot")
+    assert float(rate) == 44
     frappe.db.commit()
     return {"users": users, "site": site, "practitioner": practitioner,
-            "patient": patient, "service": prices[39]}
+            "patient": patient, "service": prices[39]["name"], "date": day.isoformat(),
+            "colors": [prices[39]["color"], prices[44]["color"]]}
 
 
 def verify_guest():
