@@ -301,6 +301,10 @@ def concurrent_http():
         for label, value in (('Partita IVA', snapshot.company_tax_id), ('Codice fiscale', snapshot.company_fiscal_code),
                              ('Regime fiscale', snapshot.company_fiscal_regime)):
             assert value and label + ' ' + value in issuer_text
+        for cell, address in ((issuer, snapshot.company_address_display), (recipient, snapshot.address_display)):
+            lines = BeautifulSoup(address, 'html.parser').stripped_strings
+            expected_address = ', '.join('Italia' if line == 'Italy' else line for line in lines)
+            assert expected_address and expected_address in cell.get_text(' ', strip=True)
         pdf=clients[0].get(document_url+'pdf',params=query,timeout=60)
         if pdf.status_code!=200:
             try: failure=pdf.json()
