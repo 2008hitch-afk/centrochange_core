@@ -105,7 +105,10 @@ def run():
         assert any(row['name'] == label_args['name'] and row['label'] == 'Buono convenzione'
                    for row in public_methods(company))
         cfg=invoice_settings.read()
-        invoice_settings.save(cfg['template'],cfg['mode'],'Solo test bollo','Solo test esenzione',cfg['modified'],reason)
+        assert cfg['mode'] == mode and mode in cfg['modes']
+        assert [m for m in cfg['modes'] if cfg['payment_labels'][m] == 'Contanti'] == [mode]
+        saved = invoice_settings.save(cfg['template'],cfg['mode'],'Solo test bollo','Solo test esenzione',cfg['modified'],reason)
+        assert saved['mode'] == mode == frappe.db.get_single_value('CC Finance Settings', 'receipt_mode')
         # Active branch schedules and accounting contexts are compatible across both venues.
         billed=[create(i,price,venue=center if i<2 else other) for i,price in enumerate((44,44,39,39))]
         before=[x for x in billing.position(primary,center)['sessions'] if x['appointment'] in billed]

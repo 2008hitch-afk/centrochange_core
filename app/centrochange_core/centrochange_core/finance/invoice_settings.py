@@ -27,21 +27,25 @@ def read():
     company = require_synthetic()
     settings = frappe.get_doc('CC Finance Settings')
     issuer = frappe.get_doc('Company', company)
+    from centrochange_core.finance.catalog import public_methods
+    methods = public_methods(company, preferred=settings.receipt_mode)
+    labels = {method['name']: method['label'] for method in methods}
+    default_is_available = settings.receipt_mode in labels
+    if settings.receipt_mode and not default_is_available:
+        labels[settings.receipt_mode] = 'Metodo precedente da verificare'
     requirements = {
         'Identificativo fiscale della società': issuer.tax_id,
         'Regime fiscale della società': issuer.get('fiscal_regime'),
         'Indirizzo della società': frappe.db.exists('Dynamic Link', {'parenttype':'Address',
             'link_doctype':'Company', 'link_name':company}),
         'Modello imposte di prova': settings.sales_tax_template,
-        'Metodo di pagamento predefinito': settings.receipt_mode,
+        'Metodo di pagamento predefinito': default_is_available,
     }
-    from centrochange_core.finance.catalog import public_methods
-    methods = public_methods(company)
     return {'template':settings.sales_tax_template,'mode':settings.receipt_mode,
             'missing':[label for label,value in requirements.items() if not value],
             'stamp':settings.get(NOTES[0]),'exemption':settings.get(NOTES[1]),
             'templates':frappe.get_all('Sales Taxes and Charges Template',filters={'company':company,'disabled':0},pluck='name'),
-            'modes':[m['name'] for m in methods], 'payment_labels':{m['name']:m['label'] for m in methods},
+            'modes':[m['name'] for m in methods], 'payment_labels':labels,
             'modified':str(settings.modified or '')}
 
 

@@ -112,7 +112,7 @@ def payment_label(name, kind=''):
     return METHODS.get(name.casefold(), name)
 
 
-def payment_methods(company):
+def payment_methods(company, preferred=None):
     if not company:
         return []
     rows = frappe.db.sql('''select m.name, m.type, a.name as account, x.cc_payment_label
@@ -128,7 +128,10 @@ def payment_methods(company):
     for (label, account), group in groups.items():
         chosen = next((r for r in group if r.name == label), group[0])
         custom_label = chosen.cc_payment_label or ''
-        result.append({'name': chosen.name, 'type': chosen.type, 'account': account,
+        # Keep a stored default only within its own eligible accounting group.
+        # Its displayed label still follows the group's managed naming.
+        native = next((row for row in group if row.name == preferred), chosen)
+        result.append({'name': native.name, 'type': native.type, 'account': account,
                        'label': custom_label or label, 'custom_label': custom_label, 'default_label': label})
     counts = Counter(method['label'].casefold() for method in result)
     for method in result:
@@ -136,5 +139,5 @@ def payment_methods(company):
     return sorted(result, key=lambda mode: mode['label'].casefold())
 
 
-def public_methods(company):
-    return [{key: mode[key] for key in ('name', 'type', 'label')} for mode in payment_methods(company) if not mode['needs_label']]
+def public_methods(company, preferred=None):
+    return [{key: mode[key] for key in ('name', 'type', 'label')} for mode in payment_methods(company, preferred) if not mode['needs_label']]
