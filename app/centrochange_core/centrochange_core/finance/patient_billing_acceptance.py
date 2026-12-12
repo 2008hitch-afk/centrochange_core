@@ -291,6 +291,16 @@ def concurrent_http():
         assert preview.status_code==200, str(preview.status_code)+' '+str(preview.json().get('exc_type'))
         markup=preview.json()['message']['html']
         assert 'Solo test bollo' in markup and 'Solo test esenzione' in markup
+        from bs4 import BeautifulSoup
+        snapshot = frappe.get_doc('Sales Invoice', invoice)
+        issuer, recipient = BeautifulSoup(markup, 'html.parser').select_one('table').select('td')
+        assert snapshot.customer_fiscal_code and snapshot.company_tax_id and snapshot.company_fiscal_code
+        assert 'Codice fiscale ' + snapshot.customer_fiscal_code in recipient.get_text(' ', strip=True)
+        assert ('Partita IVA' in recipient.get_text()) == bool(snapshot.tax_id)
+        issuer_text = issuer.get_text(' ', strip=True)
+        for label, value in (('Partita IVA', snapshot.company_tax_id), ('Codice fiscale', snapshot.company_fiscal_code),
+                             ('Regime fiscale', snapshot.company_fiscal_regime)):
+            assert value and label + ' ' + value in issuer_text
         pdf=clients[0].get(document_url+'pdf',params=query,timeout=60)
         if pdf.status_code!=200:
             try: failure=pdf.json()
