@@ -46,7 +46,9 @@ async function checkFinance(browser, fixture, {contextFor,login,artifacts}) {
       if(width===1440){
         for(const appt of f.sessions)await ledger.getByLabel('Seleziona '+appt).check()
         await ledger.getByLabel('Operazione').selectOption('payment_and_invoice')
-        await ledger.getByLabel('Metodo di pagamento').selectOption(f.mode)
+        const paymentMethod = ledger.getByLabel('Metodo di pagamento')
+        await paymentMethod.selectOption({label:'Contanti'})
+        assert.ok(f.cash_methods.includes(await paymentMethod.inputValue()), 'The selected method must post to the fixture cash account')
         await ledger.getByLabel('Causale').fill('Pagamento cumulativo sintetico browser')
         const posted=page.waitForResponse(r=>r.url().endsWith('finance.patient_billing.process') && r.request().method()==='POST')
         await ledger.getByRole('button',{name:'Registra pagamento e genera fattura',exact:true}).click()

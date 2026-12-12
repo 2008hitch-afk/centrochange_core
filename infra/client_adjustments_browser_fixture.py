@@ -31,10 +31,15 @@ def finance_fixture():
     bridge.map_practitioner(practitioner,center,reason)
     professional_economics.configure_rule(center,practitioner,None,str(start),'Fixed Amount',25,'EUR',
         tag+'-rate',reason,valid_to=str(start+timedelta(weeks=3)),unpaid_policy='Paid Only')
+    company = frappe.db.get_value('Branch', center, 'cc_company')
+    cash_account = frappe.db.get_value('Mode of Payment Account', {'parent': mode, 'company': company}, 'default_account')
+    assert cash_account, 'The fixture requires a configured cash account'
+    cash_methods = frappe.get_all('Mode of Payment Account',
+        filters={'company': company, 'default_account': cash_account}, pluck='parent')
     bookings=[_session(patient.name,practitioner,center,services[rate],start+timedelta(weeks=i),tag+'-'+str(i))
               for i,rate in enumerate((44,39,44,39))]
     return dict(center=center,patient=patient.name,label=patient.patient_name,practitioner=practitioner,
-                sessions=bookings,mode=mode,start=str(start),end=str(start+timedelta(weeks=3)))
+                sessions=bookings,cash_methods=cash_methods,start=str(start),end=str(start+timedelta(weeks=3)))
 
 def prepare():
     center = frappe.db.get_value("CC Public Booking Route", "Marco", "center")
