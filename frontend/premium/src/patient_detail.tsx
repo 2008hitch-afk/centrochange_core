@@ -53,13 +53,13 @@ export function PatientDetail({ boot, financeBoot, patient, center, feedback, in
   const [tsHistoryError, setTsHistoryError] = useState('')
 
   useEffect(() => {
-    if (!payerOpen || payerMode !== 'existing') return
+    if (!profile || !payerOpen || payerMode !== 'existing') return
     let live = true
     ops<Array<{name:string;label:string;tax_hint?:string}>>('profiles.fiscal_payers',{center,search:payerSearch})
       .then(rows => {if(live) setPayerChoices(rows)})
       .catch(cause => {if(live) setPayerError(errorText(cause))})
     return () => {live = false}
-  }, [center,payerOpen,payerMode,payerSearch])
+  }, [center,profile,payerOpen,payerMode,payerSearch])
   const canViewPayments = Boolean(
     financeBoot &&
     !boot.roles.includes('CC Professional') &&
@@ -92,22 +92,26 @@ export function PatientDetail({ boot, financeBoot, patient, center, feedback, in
     let live = true
     setLoading(true); setError(''); setAppointment(null); setProfile(null); setHistory(null)
     setNote(''); setCorrects(null); setNotePrivate(false); setDraft(null)
-    Promise.all([
-      ops<Profile>('profiles.patient_detail', { center, name: patient.name }).then(record=>{if(live)setProfile(record)}),
-      ops<History>('workspace.patient_history', { center, patient: patient.name, page: historyPage, page_length: 50 }).then(activity=>{if(live)setHistory(activity)})
-    ])
-      .catch(cause => { if (live) setError(errorText(cause)) })
+    const load = async () => {
+      const record = await ops<Profile>('profiles.patient_detail', { center, name: patient.name })
+      if (!live) return
+      if (!record) throw new Error('Scheda paziente non disponibile.')
+      setProfile(record)
+      const activity = await ops<History>('workspace.patient_history', { center, patient: patient.name, page: historyPage, page_length: 50 })
+      if (live) setHistory(activity)
+    }
+    load().catch(cause => { if (live) setError(errorText(cause)) })
       .finally(() => { if (live) setLoading(false) })
     return () => { live = false }
   }, [center, patient.name, reload, historyPage])
 
   useEffect(() => {
-    if (!manager) return
+    if (!manager || !profile) return
     let live = true
     setTsHistory([]); setTsHistoryError('')
     ops<Row[]>('profiles.patient_ts_history', {center, name: patient.name}).then(rows => { if (!Array.isArray(rows)) throw new Error('Storico TS non disponibile'); if (live) setTsHistory(rows) }).catch(cause => { if (live) setTsHistoryError(errorText(cause)) })
     return () => { live = false }
-  }, [center, patient.name, reload, manager])
+  }, [center, patient.name, profile, manager])
 
   useEffect(() => {
     if (!appointment) return
@@ -177,8 +181,14 @@ export function PatientDetail({ boot, financeBoot, patient, center, feedback, in
   }
   const correct = (row: Row, privateNote: boolean) => { setCorrects(String(row.name)); setNote(String(row.content ?? '')); setNotePrivate(privateNote) }
 
+  const header = <header className="patient-page-header"><button type="button" className="patient-back" onClick={onClose}>← Torna ai pazienti</button><h1>{appointment ? 'Dettaglio seduta' : profile ? patientLabel : 'Scheda paziente'}</h1></header>
+  if (!profile) return <article className="patient-detail-page">
+    {header}
+    {loading && <p role="status">Caricamento scheda paziente…</p>}
+    {error && <p className="inline-error" role="alert">{error}</p>}
+  </article>
   return <><article className="patient-detail-page" data-active-tab={tab}>
-    <header className="patient-page-header"><button type="button" className="patient-back" onClick={onClose}>← Torna ai pazienti</button><h1>{appointment ? 'Dettaglio seduta' : patientLabel}</h1></header>
+    {header}
     {!appointment && <nav className="patient-page-tabs" aria-label="Sezioni della scheda paziente">{tabs.map(next => <button type="button" key={next} aria-current={tab === next ? 'page' : undefined} onClick={() => setTab(next)}>{next}</button>)}</nav>}
     {appointment ? <section className="detail-section patient-appointment-detail">
       <button ref={backButton} className="patient-back" type="button" onClick={returnToPatient}>← Torna alla scheda paziente</button>

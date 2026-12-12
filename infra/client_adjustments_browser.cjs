@@ -5,7 +5,9 @@ const path = require('node:path')
 const { createRequire } = require('node:module')
 
 const origin = 'http://centrochange.local:8099'
-const artifacts = path.join(process.env.RUNNER_TEMP || '', 'cc211-browser')
+const localFixture = process.env.CC_SYNTHETIC_CLONE_BROWSER === '1'
+const scratch = localFixture ? process.env.CC_CLONE_BROWSER_WORKDIR : process.env.RUNNER_TEMP
+const artifacts = path.join(scratch || '', 'cc211-browser')
 const launch = { headless: true, args: ['--host-resolver-rules=MAP centrochange.local 127.0.0.1', '--no-proxy-server'] }
 const dependency = createRequire(path.resolve(__dirname, '../frontend/premium/package.json'))
 let stage = 'browser startup'
@@ -23,12 +25,59 @@ async function contextFor(browser, width) {
 }
 
 async function login(page, actor) {
-  await page.goto(origin + '/login?redirect-to=/premium')
-  await page.locator('#login_email').fill(actor.user)
-  await page.locator('#login_password').fill(actor.password)
-  await page.locator('.form-login .btn-login').click()
-  await page.waitForURL(url => url.origin === origin && url.pathname === '/premium')
-  await page.getByRole('heading', { name: 'Agenda', exact: true }).waitFor()
+  const role = stage
+  const responses = {}
+  let failedScripts = 0
+  let pageErrors = 0
+  const onResponse = response => {
+    const url = new URL(response.url())
+    if (url.origin !== origin) return
+    const route = {'/login':'form', '/premium':'premium', '/app':'desk',
+      '/api/method/login':'authentication', '/api/method/centrochange_core.operations.workspace.bootstrap':'bootstrap'}
+    if (route[url.pathname]) responses[route[url.pathname]] = response.status()
+    if (response.request().method()==='POST' && ['/','/login','/api/method/login'].includes(url.pathname)) {
+      responses.authentication = response.status()
+      response.json().then(data => {
+        const known = ['Logged In', 'No App', 'Password Reset']
+        responses.loginOutcome = known.includes(data.message) ? data.message : 'other'
+      }).catch(() => {})
+    }
+    if (response.request().resourceType() === 'script' && !response.ok()) failedScripts++
+  }
+  const onPageError = () => {pageErrors++}
+  page.on('response',onResponse)
+  page.on('pageerror',onPageError)
+  try {
+    stage = role + ' form navigation'
+    await page.goto(origin + '/login?redirect-to=/premium', {waitUntil:'domcontentloaded'})
+    stage = role + ' native form'
+    await page.locator('#login_email').fill(actor.user)
+    await page.locator('#login_password').fill(actor.password)
+    stage = role + ' native submit'
+    await page.locator('.form-login button[type=submit]').click()
+    stage = role + ' premium redirect'
+    await page.waitForURL(url => url.origin===origin && /^\/premium\/?$/.test(url.pathname))
+    stage = role + ' principal'
+    const identified = await page.evaluate(async user => {
+      const response = await fetch('/api/method/frappe.auth.get_logged_user', {credentials:'same-origin'})
+      return response.ok && (await response.json()).message===user
+    }, actor.user)
+    assert.equal(identified, true)
+    stage = role + ' agenda rendering'
+    await page.getByRole('heading', { name: 'Agenda', exact: true }).waitFor()
+  } catch (error) {
+    // Whitelist structure and route names only. Never log a URL, response body, form or cookie.
+    const dest = new URL(page.url())
+    const routes = ['/','/login','/premium','/premium/','/app','/desk','/update-password']
+    const destination = dest.origin === origin && routes.includes(dest.pathname) ? dest.pathname : 'other'
+    const present = async sel => (await page.locator(sel).count().catch(() => 0)) > 0
+    console.error('Native login diagnostics ' + JSON.stringify({destination, sameHost:dest.hostname==='centrochange.local',
+      samePort:dest.port==='8099', protocol:['http:','https:'].includes(dest.protocol)?dest.protocol:'other',
+      responses, failedScripts, pageErrors,
+      loginInput:await present('#login_email'), premiumMain:await present('#main'),
+      gotSessionCookie:(await page.context().cookies(origin)).some(c=>c.name==='sid' && c.value!=='Guest')}))
+    throw error
+  } finally {page.off('response',onResponse);page.off('pageerror',onPageError)}
 }
 
 async function capture(page, element, filename) {
@@ -65,6 +114,7 @@ async function agenda(page, fixture) {
     r.dataset.center === site && r.dataset.practitioner === practitioner)
   const venue = {site:fixture.site,practitioner:fixture.practitioner}
   await page.waitForFunction(atVenue, venue)
+  stage = 'agenda next week and real availability'
   const monday = await page.locator('.week-day').first().getAttribute('data-date')
   await page.getByRole('button', {name:'Periodo successivo'}).click()
   const row = page.locator('.week-row')
@@ -106,20 +156,29 @@ async function agenda(page, fixture) {
       bottom:Math.abs(container.bottom-bounds.bottom) }
   })
   assert.ok(choice.right <= 2 && choice.bottom <= 2)
+  stage = 'native booking prefill'
   await plus.click()
   const dialog = page.getByRole('dialog',{name:'Nuova prenotazione'})
-  assert.equal(await dialog.getByLabel('Sede', {exact:true}).inputValue(),fixture.site)
+  stage = 'native booking prefilled venue'
+  assert.equal(await dialog.getByRole('combobox',{name:'Sede',exact:true}).inputValue(),fixture.site)
+  stage = 'native booking prefilled practitioner'
   await selectedOption(dialog, 'Professionista', fixture.practitioner)
+  stage = 'native booking prefilled date'
   assert.equal(await dialog.getByPlaceholder('GG/MM/AAAA').inputValue(),choice.day.split('-').reverse().join('/'))
+  stage = 'native booking prefilled time'
   assert.equal(await dialog.getByPlaceholder('HH:mm').inputValue(),choice.time)
+  stage = 'native booking patient selection'
   await choose(dialog, 'Paziente', fixture.patient)
+  stage = 'native booking service selection'
   await choose(dialog, 'Servizio', fixture.service)
+  stage = 'native booking submission'
   const [booked] = await Promise.all([page.waitForResponse(r => method(r, 'scheduling.booking.book')),
     dialog.getByRole('button',{name:'Conferma prenotazione'}).click()])
   assert.ok(booked.ok())
   const appointment = (await booked.json()).message.name
   assert.ok(appointment)
   await dialog.waitFor({state:'hidden'})
+  stage = 'native booking readback'
   const preserved = await page.evaluate(async ({appointment,day,time,site,practitioner,patient}) => {
     const query = new URLSearchParams({center:site, start:day, end:day, practitioner})
     const response = await fetch('/api/method/centrochange_core.operations.workspace.agenda?' + query)
@@ -142,11 +201,13 @@ async function catalog(page) {
   const cards = page.locator('.schedule-grid').first()
   for (const price of [39,44]) await cards.locator('article').filter({hasText:new RegExp('45 min.*' + price + ',00')}).first().waitFor()
   await capture(page, cards, 'catalogo-desktop.png')
+  stage = 'venue navigation'
   await page.getByRole('button',{name:'Sedi',exact:true}).click()
   const card = page.locator('article').filter({hasText:'Sede sintetica browser'})
   await card.getByRole('button',{name:'Modifica sede'}).click()
   const dialog = page.getByRole('dialog',{name:'Modifica sede'})
-  assert.equal(await dialog.getByLabel('Nome sede',{exact:true}).inputValue(),'Sede sintetica browser')
+  stage = 'venue editor'
+  assert.equal(await dialog.getByRole('textbox',{name:/^Nome sede/}).inputValue(),'Sede sintetica browser')
   await capture(page, dialog, 'sede-desktop.png')
 }
 
@@ -177,9 +238,11 @@ async function guest(browser) {
     await page.getByRole('button',{name:'Continua'}).click()
     await page.getByRole('radio',{name:/Marco/i}).check()
     await page.getByRole('button',{name:'Continua'}).click()
+    stage = 'public Guest slots'
     await page.getByRole('button',{name:'Cerca disponibilità'}).click()
     await page.getByRole('radiogroup',{name:'Orari disponibili'}).getByRole('radio').first().check()
     await page.getByRole('button',{name:'Continua'}).click()
+    stage = 'public Guest address'
     const address = page.getByRole('group',{name:'Indirizzo (facoltativo)'})
     assert.equal(await address.locator('input').count(),5)
     assert.equal(await address.locator('input[required]').count(),0)
@@ -191,6 +254,7 @@ async function guest(browser) {
     for (const [label,value] of Object.entries({Via:'Via Sintetica','Numero civico':'12/B',CAP:'00100',Comune:'Comune Sintetico',Provincia:'RM'})) {
       await address.getByLabel(label,{exact:true}).fill(value)
     }
+    stage = 'public Guest confirmation'
     await page.getByRole('button',{name:'Conferma primo incontro'}).click()
     await page.getByRole('heading',{name:'Prenotazione registrata'}).waitFor()
   } finally {await context.close()}
@@ -211,10 +275,12 @@ async function main() {
   }
   try {
     if (process.argv[2] === '--prerequisites') return
-    assert.ok(process.env.RUNNER_TEMP && process.env.GITHUB_ACTIONS === 'true')
+    assert.ok(scratch && (localFixture || process.env.GITHUB_ACTIONS === 'true'))
     let input=''
     for await (const chunk of process.stdin) input+=chunk
     const fixture=JSON.parse(input)
+    assert.equal(fixture.users.director.user, 'marco.direzione@presentation.example.invalid')
+    assert.equal(fixture.users.professional.user, 'giulia.moretti@presentation.example.invalid')
     await fs.mkdir(artifacts,{mode:0o700,recursive:true})
     const context=await contextFor(browser,1440)
     try {
@@ -229,4 +295,7 @@ async function main() {
     console.log('PASS native Chromium: two roles, mobile and desktop, agenda prefill and persisted appointment, catalogue, venue, Guest address')
   } finally {await browser.close()}
 }
-main().catch(() => {console.error('FAIL real clone browser: '+stage);process.exitCode=1})
+main().catch(error => {
+  const kind = ['AssertionError','TimeoutError','TypeError'].includes(error.name) ? error.name : 'Error'
+  console.error('FAIL real clone browser: '+stage+' ('+kind+')');process.exitCode=1
+})

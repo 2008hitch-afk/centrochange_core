@@ -140,11 +140,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          # The clone runs in parallel with the synthetic browser suite. The optional
-          # registry retention still requires both jobs to have passed on this attempt.
-          frontend=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" \
-            --jq '[.jobs[] | select(.name=="frontend-synthetic") | .conclusion] == ["success"]')
-          test "$frontend" = true || { echo "Frontend suite not verified on this attempt"; exit 1; }
+          # Preserve the selected-package gate when the independent suite finishes
+          # later or passed in a previous attempt of the same immutable run.
+          jobs="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=all&per_page=100"
+          for _ in {1..100}; do
+            frontend=$(gh api --paginate --slurp "$jobs" --jq               '[.[].jobs[] | select(.name=="frontend-synthetic")] | max_by(.id) | .conclusion // "pending"')
+            case "$frontend" in
+              success) break ;;
+              pending) sleep 15 ;;
+              *) echo "Frontend suite concluded $frontend"; exit 1 ;;
+            esac
+          done
+          test "$frontend" = success
           package=centrochange-core-uat
           api="users/$GITHUB_REPOSITORY_OWNER/packages/container/$package"
           # First-push visibility is not an assurance for a linked public repository.
