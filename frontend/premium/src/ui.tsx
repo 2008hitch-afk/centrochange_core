@@ -9,7 +9,7 @@ export function Heading({ eyebrow, title, subtitle, action }: { eyebrow?: string
 }
 export function Button({ children, variant = 'primary', ...rest }: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'secondary' | 'ghost' | 'danger' }) { return <button {...rest} className={`button ${variant} ${rest.className ?? ''}`}>{children}</button> }
 export function Chip({ children, tone = 'neutral' }: { children: React.ReactNode; tone?: 'neutral' | 'good' | 'warn' | 'bad' | 'blue' }) { return <span className={`chip ${tone}`}><span className="chip-dot" />{children}</span> }
-export function Empty({ title, detail }: { title: string; detail?: string }) { return <div className="empty-state"><div className="empty-mark">✦</div><strong>{title}</strong>{detail && <p>{detail}</p>}</div> }
+export function Empty({ title, detail }: { title: string; detail?: string }) { return <div className="empty-state"><div className="empty-mark" aria-hidden="true">✦</div><strong>{title}</strong>{detail && <p>{detail}</p>}</div> }
 function useDialogFocus(onClose: () => void) {
   const ref = React.useRef<HTMLElement>(null)
   const closeRef = React.useRef(onClose)
@@ -53,6 +53,15 @@ export function SearchableSelect({ label, options, value, onChange, onQueryChang
   const selected = options.find(option => option.value === value)
   const search = query.trim().toLocaleLowerCase('it-IT')
   const visible = search ? options.filter(option => `${option.label} ${option.searchText ?? ''}`.toLocaleLowerCase('it-IT').includes(search)) : options
+  useEffect(() => {
+    if (!open || active < 0) return
+    const option = document.getElementById(id + '-option-' + active)
+    const list = option?.parentElement
+    if (!option || !list) return
+    const distance = option.getBoundingClientRect().top - list.getBoundingClientRect().top
+    if (distance < 0) list.scrollTop += distance
+    else if (distance + option.offsetHeight > list.clientHeight) list.scrollTop += distance + option.offsetHeight - list.clientHeight
+  }, [active, open, id])
   const choose = (next: string) => { onChange(next); input.current?.setCustomValidity(''); setInvalidQuery(false); setQuery(''); setOpen(false) }
   const move = (delta: number) => {
     setOpen(true)
@@ -89,7 +98,7 @@ export function SearchableSelect({ label, options, value, onChange, onQueryChang
       {(value || invalidQuery) && !disabled && <button type="button" className="combobox-clear" aria-label={`Cancella ${label.toLocaleLowerCase('it-IT')}`} onMouseDown={event => event.preventDefault()} onClick={() => { choose(''); input.current?.focus() }}>×</button>}
     </div>
     {open && !disabled && <div id={`${id}-list`} role="listbox" aria-label={`Opzioni ${label.toLocaleLowerCase('it-IT')}`} className="combobox-options">
-      {visible.length ? visible.map((option, index) => <button type="button" role="option" id={`${id}-option-${index}`} data-value={option.value} aria-selected={option.value === value} className={index === active ? 'active' : ''} key={option.value} onMouseDown={event => event.preventDefault()} onClick={() => choose(option.value)}>{option.label}</button>) : <p>Nessun risultato. Modifica la ricerca.</p>}
+      {visible.length ? visible.map((option, index) => <button type="button" role="option" tabIndex={-1} id={`${id}-option-${index}`} data-value={option.value} aria-selected={option.value === value} className={index === active ? 'active' : ''} key={option.value} onMouseDown={event => event.preventDefault()} onClick={() => choose(option.value)}>{option.label}</button>) : <p>Nessun risultato. Modifica la ricerca.</p>}
     </div>}
     {invalidQuery && <small className="combobox-error" role="alert">Nessuna voce selezionata. Scegli dall’elenco o cancella il campo.</small>}
   </div>
@@ -116,33 +125,37 @@ export function Time24Input({ value, onChange, required = true }: { value: strin
     onChange={event => onChange(event.target.value)} />
 }
 
-export function DateInput({ value, onChange, required = false, onValidityChange, calendarLabel, resetKey }: {
+export function DateInput({ value, onChange, required = false, onValidityChange, calendarLabel, resetKey, min }: {
   value: string
   onChange: (iso: string) => void
   required?: boolean
   onValidityChange?: (valid: boolean) => void
   calendarLabel?: string
   resetKey?: string
+  min?: string
 }) {
   const [draft, setDraft] = useState(displayDate(value))
   const [open, setOpen] = useState(false)
-  const [alignRight, setAlignRight] = useState(false)
+  const [calendarOffset, setCalendarOffset] = useState(0)
   const [cursor, setCursor] = useState((value || romeToday()).slice(0, 7))
   const root = React.useRef<HTMLDivElement>(null)
   const trigger = React.useRef<HTMLButtonElement>(null)
   const inputRef = React.useRef<HTMLInputElement>(null)
   const popover = React.useRef<HTMLDivElement>(null)
-  useEffect(() => { setDraft(displayDate(value)); inputRef.current?.setCustomValidity(''); onValidityChange?.(!!value || !required) }, [value, resetKey])
+  useEffect(() => {
+    setDraft(displayDate(value))
+    const tooEarly = !!value && !!min && value < min
+    inputRef.current?.setCustomValidity(tooEarly ? 'Inserisci una data dal ' + displayDate(min) + ' in poi.' : '')
+    onValidityChange?.(!tooEarly && (!!value || !required))
+  }, [value, resetKey, min, required])
   useEffect(() => {
     if (!open) return
     const updateAlignment = () => {
       if (!root.current) return
       const rect = root.current.getBoundingClientRect()
-      const container = root.current.closest('.modal, .drawer, .panel')
-      const containerRect = container ? container.getBoundingClientRect() : { left: 0, right: window.innerWidth }
-      const spaceRight = containerRect.right - rect.left
-      const spaceLeft = rect.right - containerRect.left
-      setAlignRight(spaceRight < 315 && spaceLeft >= 310)
+      const width = Math.min(310, window.innerWidth - 28)
+      const left = Math.max(14, Math.min(rect.left, window.innerWidth - width - 14))
+      setCalendarOffset(left - rect.left)
     }
     updateAlignment()
     window.addEventListener('resize', updateAlignment)
@@ -156,15 +169,13 @@ export function DateInput({ value, onChange, required = false, onValidityChange,
     }
   }, [open])
   const commit = (text: string) => {
-    if (/^\d{4}-\d{2}-\d{2}$/.test(text.trim())) {
-      const iso = text.trim()
-      onChange(iso); onValidityChange?.(true); return true
-    }
-    const iso = parseItalianDate(text)
-    if (iso) { onChange(iso); onValidityChange?.(true); return true }
-    if (!required && !text.trim()) { onChange(''); onValidityChange?.(true); return true }
-    onValidityChange?.(false)
-    return false
+    const raw = text.trim()
+    const iso = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? parseItalianDate(displayDate(raw)) : parseItalianDate(raw)
+    const error = !raw && !required ? '' : !iso ? 'Inserisci una data valida nel formato GG/MM/AAAA' :
+      min && iso < min ? 'Inserisci una data dal ' + displayDate(min) + ' in poi.' : ''
+    if (!error) onChange(iso ?? '')
+    onValidityChange?.(!error)
+    return error
   }
   const choose = (iso: string) => {
     inputRef.current?.setCustomValidity(''); setDraft(displayDate(iso)); onChange(iso); onValidityChange?.(true); setOpen(false)
@@ -187,25 +198,17 @@ export function DateInput({ value, onChange, required = false, onValidityChange,
       onChange={event => {
         const text = event.target.value
         setDraft(text)
-        event.currentTarget.setCustomValidity(commit(text) ? '' : 'Inserisci una data valida nel formato GG/MM/AAAA')
+        event.currentTarget.setCustomValidity(commit(text))
       }}
-      onBlur={event => { event.currentTarget.setCustomValidity(commit(event.target.value) ? '' : 'Inserisci una data valida nel formato GG/MM/AAAA') }} />
+      onBlur={event => { event.currentTarget.setCustomValidity(commit(event.target.value)) }} />
     <button ref={trigger} type="button" className="cc-date-trigger" aria-label={calendarLabel ? 'Apri calendario ' + calendarLabel : 'Apri calendario'}
       aria-expanded={open} onClick={() => {
         if (open) { setOpen(false); return }
         setCursor((parseItalianDate(draft) || value || romeToday()).slice(0, 7))
-        if (root.current) {
-          const rect = root.current.getBoundingClientRect()
-          const container = root.current.closest('.modal, .drawer, .panel')
-          const containerRect = container ? container.getBoundingClientRect() : { left: 0, right: window.innerWidth }
-          const spaceRight = containerRect.right - rect.left
-          const spaceLeft = rect.right - containerRect.left
-          setAlignRight(spaceRight < 315 && spaceLeft >= 310)
-        }
         setOpen(true)
         window.setTimeout(() => popover.current?.querySelector<HTMLSelectElement>('select')?.focus(), 0)
       }}><CalendarDays size={17} aria-hidden="true" /></button>
-    {open && <div ref={popover} className={`cc-date-popover ${alignRight ? 'align-right' : 'align-left'}`} role="dialog" aria-label={calendarLabel ? 'Calendario ' + calendarLabel : 'Calendario'}>
+    {open && <div ref={popover} className="cc-date-popover" style={{ left: calendarOffset }} role="dialog" aria-label={calendarLabel ? 'Calendario ' + calendarLabel : 'Calendario'}>
       <div className="cc-date-navigation">
         <button type="button" aria-label="Mese precedente" onClick={() => moveMonth(-1)}><ChevronLeft size={17} /></button>
         <select aria-label="Mese" value={month} onChange={event => setCursor(year + '-' + String(event.target.value).padStart(2, '0'))}>
@@ -222,11 +225,11 @@ export function DateInput({ value, onChange, required = false, onValidityChange,
         {Array.from({ length: daysInMonth }, (_, index) => {
           const day = index + 1
           const iso = year + '-' + String(month).padStart(2, '0') + '-' + String(day).padStart(2, '0')
-          return <button type="button" key={iso} aria-label={displayDate(iso)} aria-pressed={value === iso}
+          return <button type="button" key={iso} disabled={!!min && iso < min} aria-label={displayDate(iso)} aria-pressed={value === iso}
             className={value === iso ? 'selected' : ''} onClick={() => choose(iso)}>{day}</button>
         })}
       </div>
-      <div className="cc-date-foot"><button type="button" onClick={() => choose(romeToday())}>Oggi</button><button type="button" onClick={() => { setOpen(false); trigger.current?.focus() }}>Annulla</button></div>
+      <div className="cc-date-foot"><button type="button" disabled={!!min && romeToday() < min} onClick={() => choose(romeToday())}>Oggi</button><button type="button" onClick={() => { setOpen(false); trigger.current?.focus() }}>Annulla</button></div>
     </div>}
   </div>
 }
@@ -247,9 +250,36 @@ export function Metric({ label, value, trend, tone = 'blue', onClick, active, cl
   const isClickable = !!onClick
   return <article className={`metric-card ${tone} ${isClickable ? 'clickable' : ''} ${active ? 'active' : ''} ${className}`.trim()} onClick={onClick} onKeyDown={e => { if (onClick && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onClick() } }} tabIndex={isClickable ? 0 : undefined} role={isClickable ? 'button' : undefined} aria-pressed={isClickable ? active : undefined}><div className="metric-top"><span>{label}</span>{trend && <span className="metric-trend">{trend.startsWith('+') ? <ArrowUpRight /> : <ArrowDownRight />}{trend}</span>}</div><strong>{value}</strong><div className="metric-rule" /></article>
 }
-export function DataTable({ rows, columns, onRow, emptyTitle = 'Nessun elemento', emptyDetail = 'Modifica i filtri o scegli un altro periodo.' }: { rows: Row[]; columns: { key: string; label: string; render?: (value: unknown, row: Row) => React.ReactNode }[]; onRow?: (row: Row) => void; emptyTitle?: string; emptyDetail?: string }) {
+export function TableScroll({ label, children }: { label: string; children: React.ReactNode }) {
+  const box = React.useRef<HTMLDivElement>(null)
+  const [scrollable, setScrollable] = useState(false)
+  useEffect(() => {
+    const element = box.current
+    if (!element) return
+    const measure = () => setScrollable(element.scrollWidth > element.clientWidth + 1)
+    const resize = new ResizeObserver(measure)
+    resize.observe(element)
+    if (element.firstElementChild) resize.observe(element.firstElementChild)
+    measure()
+    return () => resize.disconnect()
+  }, [])
+  return <div ref={box} className="table-scroll" tabIndex={scrollable ? 0 : undefined}
+    role={scrollable ? 'region' : undefined} aria-label={scrollable ? label : undefined}>{children}</div>
+}
+export function DataTable({ rows, columns, onRow, emptyTitle = 'Nessun elemento', emptyDetail }: { rows: Row[]; columns: { key: string; label: string; render?: (value: unknown, row: Row) => React.ReactNode }[]; onRow?: (row: Row) => void; emptyTitle?: string; emptyDetail?: string }) {
   if (!rows.length) return <Empty title={emptyTitle} detail={emptyDetail} />
-  return <div className="table-scroll"><table><thead><tr>{columns.map((c, i) => <th key={`${c.key}-${i}`} scope="col">{c.label}</th>)}</tr></thead><tbody>{rows.map((row, i) => <tr key={String(row.name ?? i)} className={onRow ? 'clickable' : ''} onClick={() => onRow?.(row)} onKeyDown={e => { if (onRow && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onRow(row) } }} tabIndex={onRow ? 0 : undefined}>{columns.map((c, j) => <td key={`${c.key}-${j}`}>{c.render ? c.render(row[c.key], row) : demoText(row[c.key] ?? '—')}</td>)}</tr>)}</tbody></table></div>
+  return <TableScroll label={columns.map(column => column.label).filter(Boolean).join(', ')}>
+    <table><thead><tr>{columns.map((column, i) => <th key={column.key + i} scope="col">{column.label}</th>)}</tr></thead>
+      <tbody>{rows.map((row, i) => <tr key={String(row.name ?? '') + ':' + i} className={onRow ? 'clickable' : ''}
+        onClick={() => onRow?.(row)} onKeyDown={event => {
+          if (onRow && event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
+            event.preventDefault(); onRow(row)
+          }
+        }} tabIndex={onRow ? 0 : undefined}>
+        {columns.map((column, j) => <td key={column.key + j}>{column.render ? column.render(row[column.key], row) : demoText(row[column.key] ?? '—')}</td>)}
+      </tr>)}</tbody>
+    </table>
+  </TableScroll>
 }
 export const dateColumn = (key: string, label: string) => ({ key, label, render: (v: unknown) => displayDate(v) })
 export const moneyColumn = (key: string, label: string) => ({ key, label, render: (v: unknown) => money(v) })

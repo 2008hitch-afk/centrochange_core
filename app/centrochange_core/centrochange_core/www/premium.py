@@ -18,5 +18,5 @@ def get_context(context):
         if not finance_allowed():
             raise
     context.csrf_token = get_csrf_token()
-    context.title = "Centro Change — Workspace"
+    context.title = "Centro Change — Area operativa"
     return context

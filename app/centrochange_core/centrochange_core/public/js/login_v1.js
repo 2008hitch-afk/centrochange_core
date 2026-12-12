@@ -1,6 +1,8 @@
 // Accessibility and wording for Frappe's native form; no credential handling.
 function enhanceLogin() {
   if (document.body.dataset.path !== 'login') return;
+  const email = document.querySelector('#login_email');
+  if (email) email.placeholder = 'nome@esempio.it';
   for (const logo of document.querySelectorAll('.page-card-head .app-logo')) {
     logo.alt = 'Centro Change';
     logo.width = 44;

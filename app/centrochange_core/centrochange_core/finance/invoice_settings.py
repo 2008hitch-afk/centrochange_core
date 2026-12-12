@@ -35,11 +35,13 @@ def read():
         'Modello imposte di prova': settings.sales_tax_template,
         'Metodo di pagamento predefinito': settings.receipt_mode,
     }
+    from centrochange_core.finance.catalog import public_methods
+    methods = public_methods(company)
     return {'template':settings.sales_tax_template,'mode':settings.receipt_mode,
             'missing':[label for label,value in requirements.items() if not value],
             'stamp':settings.get(NOTES[0]),'exemption':settings.get(NOTES[1]),
             'templates':frappe.get_all('Sales Taxes and Charges Template',filters={'company':company,'disabled':0},pluck='name'),
-            'modes':frappe.get_all('Mode of Payment',filters={'enabled':1},pluck='name'),
+            'modes':[m['name'] for m in methods], 'payment_labels':{m['name']:m['label'] for m in methods},
             'modified':str(settings.modified or '')}
 
 

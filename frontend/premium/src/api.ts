@@ -8,8 +8,9 @@ export type AgendaResource = { id: string; practitioner: string; center: string;
 export type Appointment = { name: string; cc_service_color?: string; appointment_type?: string; patient: string; patient_name: string; patient_first_name?: string; patient_last_name?: string; practitioner: string; practitioner_name: string; cc_center: string; appointment_date: string; appointment_time: string; duration: number; status: string; cc_closure_state?: string; cc_economic_state?: string; cc_paid?: number; cc_performed?: number; cc_late_cancellation?: number; cc_service_label?: string; cc_price_snapshot?: number; cc_currency_snapshot?: string; cc_classified_future?: boolean; cc_classified_to_close?: boolean }
 export type PaymentBlocker = { center: string; reference_doctype: 'Sales Invoice' | 'Patient Appointment'; reference_name: string; amount: number; currency: string; due_date: string; original_due_date: string }
 export type ReschedulePaymentBlock = { blocked: boolean; can_override: boolean; debts: PaymentBlocker[] }
-export type Boot = { center: string; centers: Center[]; patients: Patient[]; practitioners: Practitioner[]; services: Service[]; packages: Row[]; payment_methods: string[]; roles: string[]; is_manager?: boolean; demo_labels?: Record<string, string> }
-export type FinanceBoot = { center: string; centers: Center[]; can_write: boolean; is_manager: boolean; customers: Row[]; suppliers: Row[]; accounts: Row[]; practitioners: Practitioner[]; items: Row[]; assignees: string[]; simulation_only: boolean; fiscal_verified: boolean; demo_labels?: Record<string, string> }
+export type Boot = { center: string; centers: Center[]; patients: Patient[]; practitioners: Practitioner[]; services: Service[]; packages: Row[]; payment_methods: string[]; payment_labels?: Record<string, string>; roles: string[]; is_manager?: boolean; demo_labels?: Record<string, string> }
+export type ExpenseCategory = { name: string; label: string; active: boolean; modified: string }
+export type FinanceBoot = { center: string; centers: Center[]; can_write: boolean; is_manager: boolean; customers: Row[]; suppliers: Row[]; accounts: Row[]; expense_categories?: ExpenseCategory[]; practitioners: Practitioner[]; items: Row[]; assignees: string[]; simulation_only: boolean; fiscal_verified: boolean; demo_labels?: Record<string, string> }
 
 const prefix = 'centrochange_core.'
 async function sessionExpired() {
@@ -22,6 +23,38 @@ async function sessionExpired() {
     if (!response.ok) return false
     return (await response.json()).message === 'Guest'
   } catch { return false }
+}
+// Never render upstream exceptions, document names or HTML in operator messages.
+function failureMessage(payload: Row, status: number, write: boolean): string {
+  let reason = ''
+  try {
+    const messages = JSON.parse(String(payload._server_messages ?? '[]'))
+    const last = JSON.parse(messages.at(-1))
+    if (typeof last.message === 'string') reason = last.message.toLocaleLowerCase('it-IT')
+  } catch { /* Upstream may omit messages, including on proxy failures. */ }
+  if (reason === 'storico non disponibile.') return 'Storico non disponibile.'
+  if (status === 429) return 'Troppe richieste ravvicinate. Attendi qualche istante e riprova.'
+  if (/già occupat|sovrapposizion|orario non (è più )?disponibile|slot non (è più )?disponibile/.test(reason))
+    return 'Questo orario non è disponibile. Aggiorna le disponibilità e scegli un altro orario.'
+  if (/già stata usata|dati divers.*richiesta|richiesta.*dati diversi|timestampmismatch/i.test(reason + String(payload.exc_type)))
+    return 'I dati sono cambiati. Aggiorna la pagina e controlla quanto è già stato registrato.'
+  if (/superare il residuo|supera il residuo|saldo disponibile/.test(reason))
+    return 'Verifica l’importo. Il pagamento deve rientrare nel residuo da saldare.'
+  if (/metodo di pagamento|conto.*(abilitato|configurat)/.test(reason))
+    return 'Verifica il metodo di pagamento configurato per la sede.'
+  if (/già fatturat|già liquidat|già registrat|già pagat/.test(reason))
+    return 'Questa operazione risulta già registrata. Controlla lo storico prima di proseguire.'
+  if (/periodo.*366 giorni|periodo.*un anno/.test(reason)) return 'Scegli un intervallo di date entro un anno.'
+  if (status === 404) return 'La voce richiesta non è disponibile. Aggiorna l’elenco e riprova.'
+  if (status >= 500 && write) return 'Operazione non riuscita. Controlla lo storico prima di riprovare.'
+  return 'Operazione non riuscita. Verifica i dati e riprova.'
+}
+
+async function responseBody(response: Response): Promise<Row> {
+  const value: unknown = await response.json().catch(() => null)
+  if (value !== null && typeof value === 'object' && !Array.isArray(value)) return value as Row
+  if (!response.ok) return {}
+  throw new Error('Risposta non disponibile. Ricarica la pagina e verifica lo stato dell’operazione.')
 }
 export async function call<T>(method: string, args: Row = {}, write = false): Promise<T> {
   const url = '/api/method/' + (method.startsWith('frappe.') || method === 'logout' ? method : prefix + method)
@@ -38,7 +71,7 @@ export async function call<T>(method: string, args: Row = {}, write = false): Pr
   let response: Response
   try { response = await fetch(write ? url : `${url}?${query}`, options) }
   catch { throw new Error('Connessione non disponibile. Riprova.') }
-  let payload = await response.json().catch(() => ({}))
+  let payload = await responseBody(response)
   // Frappe rejects an invalid CSRF token before executing the requested write.
   // A concurrent first page load can rotate the session token; refresh the
   // authenticated same-origin shell and retry that rejected request once only.
@@ -57,9 +90,9 @@ export async function call<T>(method: string, args: Row = {}, write = false): Pr
     headers['X-Frappe-CSRF-Token'] = token
     try { response = await fetch(url, options) }
     catch { throw new Error('Connessione non disponibile. Riprova.') }
-    payload = await response.json().catch(() => ({}))
+    payload = await responseBody(response)
   }
-  if (!response.ok || payload.exc) {
+  if (!response.ok || payload.exc || payload.exception || payload.exc_type) {
     if (response.status === 401 || response.status === 403) {
       if (await sessionExpired()) {
         location.replace('/login?redirect-to=/premium')
@@ -67,13 +100,10 @@ export async function call<T>(method: string, args: Row = {}, write = false): Pr
       }
       throw new Error('Accesso negato. Verifica i permessi.')
     }
-    let message = 'Operazione non riuscita. Verifica i dati e riprova.'
-    try {
-      const server = JSON.parse(payload._server_messages ?? '[]')
-      const last = JSON.parse(server.at(-1) ?? '{}')
-      if (last.message && typeof last.message === 'string') message = last.message.replace(/<[^>]*>/g, '')
-    } catch { /* generic error retained */ }
-    throw new Error(message)
+    throw new Error(failureMessage(payload, response.status, write))
+  }
+  if (!Object.hasOwn(payload, 'message') && method !== 'logout') {
+    throw new Error('Risposta incompleta. Ricarica la pagina e verifica lo stato dell’operazione.')
   }
   return payload.message as T
 }
@@ -90,7 +120,10 @@ export const recentPaymentStart = () => {
 }
 export const displayDate = (value: unknown) => { const iso = String(value ?? '').slice(0, 10); return /^\d{4}-\d\d-\d\d$/.test(iso) ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : String(value ?? '') }
 export const money = (value: unknown, currency = 'EUR') => value == null ? 'Da definire' : new Intl.NumberFormat('it-IT', { style: 'currency', currency }).format(Number(value))
-export const time = (value: unknown) => String(value ?? '').slice(0, 5)
+export const time = (value: unknown) => {
+  const match = /^(\d{1,2}):([0-5]\d)(?::|$)/.exec(String(value ?? ''))
+  return match ? match[1].padStart(2, '0') + ':' + match[2] : ''
+}
 
 export function parseRomeAppointmentUtcMs(dateStr: string, timeStr?: string): number {
   const [y, m, d] = dateStr.split('-').map(Number)

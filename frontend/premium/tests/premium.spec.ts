@@ -134,7 +134,7 @@ test('AUDIT-04 UX: nome Marley reale in Agenda e Pazienti, drawer senza duplicat
 const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
 const todayItalian = `${today.slice(8, 10)}/${today.slice(5, 7)}/${today.slice(0, 4)}`
 const boot = { center: 'CENTRO-A', centers: [{ name: 'CENTRO-A', branch: 'Centro A' }], patients: [{ name: 'PAT-001', patient_name: 'Paziente Sintetico' }], practitioners: [{ name: 'PR-001', practitioner_name: 'Dott.ssa Rossi' }], services: [{ name: 'SERV-001', cc_service_label: 'Prima visita', cc_service_item: 'ITEM-001', cc_price_snapshot: 80, cc_currency_snapshot: 'EUR', duration: 60 }], packages: [], payment_methods: ['Contanti'], roles: ['CC Manager', 'CC Secretariat'] }
-const financeBoot = { center: 'CENTRO-A', centers: boot.centers, can_write: true, is_manager: true, customers: [], suppliers: [], accounts: [{ name: 'EXP-001', root_type: 'Expense', is_group: 0, disabled: 0 }, { name: 'TAX-001', account_type: 'Tax', is_group: 0, disabled: 0 }], practitioners: boot.practitioners, items: [{ name: 'ITEM-001', item_name: 'Prima visita', is_purchase_item: 1, disabled: 0, is_stock_item: 0 }], assignees: [], simulation_only: true, fiscal_verified: false }
+const financeBoot = { center: 'CENTRO-A', expense_categories:[{name:'EXP-001',label:'Materiali di consumo',active:true,modified:'2026-01-15'}], centers: boot.centers, can_write: true, is_manager: true, customers: [], suppliers: [], accounts: [{ name: 'EXP-001', root_type: 'Expense', is_group: 0, disabled: 0 }, { name: 'TAX-001', account_type: 'Tax', is_group: 0, disabled: 0 }], practitioners: boot.practitioners, items: [{ name: 'ITEM-001', item_name: 'Prima visita', is_purchase_item: 1, disabled: 0, is_stock_item: 0 }], assignees: [], simulation_only: true, fiscal_verified: false }
 const appointment = { name: 'APP-001', patient: 'PAT-001', patient_name: 'Paziente Sintetico', practitioner: 'PR-001', practitioner_name: 'Dott.ssa Rossi', cc_center: 'CENTRO-A', appointment_date: today, appointment_time: '09:00:00', duration: 60, status: 'Open', cc_closure_state: 'Pending', cc_economic_state: 'Due', cc_paid: 0, cc_performed: 0, cc_service_label: 'Prima visita', cc_price_snapshot: 80, cc_currency_snapshot: 'EUR' }
 
 test('Nuovo paziente usa il servizio controllato e apre la scheda', async ({ page }) => {
@@ -289,7 +289,7 @@ test('AUDIT-04 scheda paziente: profilo autorizzato, note e storico', async ({ p
   await drawer.getByRole('button', { name: 'Modifica scheda' }).click()
   const edit = page.getByRole('dialog', { name: 'Modifica paziente' })
   await edit.getByRole('textbox', { name: /^Nome \*/ }).fill('Persona')
-  await edit.getByLabel('Preferenza anagrafica Sistema Tessera Sanitaria').selectOption('Opposed')
+  await edit.getByLabel('Preferenza per il Sistema Tessera Sanitaria').selectOption('Opposed')
   await edit.getByRole('textbox', { name: 'Cellulare' }).fill('12345')
   await edit.getByRole('textbox', { name: 'Telefono' }).fill('67890')
   await edit.getByRole('textbox', { name: 'Motivo' }).fill('Correzione sintetica')
@@ -678,7 +678,7 @@ const archiveCases = [
   { group: 'Catalogo', label: 'Servizi del centro', first: 'Nome servizio', sample: 'Servizio di prova', fields: { 'Articolo collegato': 'ITEM-001', 'Durata in minuti': '50', 'Tariffa EUR': '90' } },
   { group: 'Catalogo', label: 'Modelli pacchetto', first: 'Nome modello', sample: 'Percorso di prova', fields: { 'Articolo servizio': 'ITEM-001', 'Sedute incluse': '4' } },
   { group: 'Finanza', label: 'Fatture pazienti', first: 'Cliente', sample: 'Cliente di prova due', fields: { 'Data documento': today, 'Totale EUR': '90', 'Residuo EUR': '20' } },
-  { group: 'Finanza', label: 'Fatture professionisti', first: 'Fornitore', sample: 'Fornitore di prova due', fields: { 'Data documento': today, 'Totale EUR': '45', 'Residuo EUR': '10' } },
+  { group: 'Finanza', label: 'Fatture ricevute', first: 'Fornitore', sample: 'Fornitore di prova due', fields: { 'Data documento': today, 'Totale EUR': '45', 'Residuo EUR': '10' } },
   { group: 'Finanza', label: 'Pagamenti', first: 'Soggetto', sample: 'Cliente di prova due', fields: { 'Data pagamento': today, 'Importo EUR': '90' }, select: { 'Tipo': 'Receive' } },
 ] as const
 
@@ -974,7 +974,9 @@ test('UAT Agenda: sette colonne uguali, professionisti per riga e prenotazione c
   await page.locator(`.week-cell[data-date="${next}"][data-practitioner="PR-002"] .week-add`).click()
   await expect(page.getByRole('dialog', { name: 'Nuova prenotazione' }).getByRole('combobox', { name: 'Professionista' })).toHaveValue('Professionista 2')
   await page.getByRole('dialog').getByRole('button', { name: 'Chiudi' }).click()
-  await page.getByLabel('Professionista', { exact: true }).selectOption('PR-002')
+  await page.getByRole('button', { name: 'Filtro professionisti' }).click()
+  await page.getByRole('checkbox', { name: 'Professionista 2' }).check()
+  await page.keyboard.press('Escape')
   await expect(page.locator('.week-row')).toHaveCount(1)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width)
 })
@@ -1038,7 +1040,7 @@ test('AUDIT-03 modifica un giorno senza cancellare le altre fasce e annulla asse
   await dialog.getByLabel(/^Alle/).fill('13:00')
   await dialog.getByLabel('Motivo').fill('Orario di prova')
   await expect(dialog.getByRole('button', { name: 'Conferma' })).toBeDisabled()
-  await dialog.getByRole('checkbox', { name: /Ho verificato le fasce precedenti/ }).check()
+  await dialog.getByRole('checkbox', { name: /Ho confrontato le fasce precedenti/ }).check()
   await dialog.getByRole('button', { name: 'Conferma' }).click()
   await expect.poll(() => writes.find(write => write.method.endsWith('availability.set_schedule'))).toBeTruthy()
   expect(writes.find(write => write.method.endsWith('availability.set_schedule'))?.body.time_slots).toEqual([
@@ -1506,7 +1508,7 @@ test('report economici collega le misure ai documenti e filtra per professionist
   await mockApi(page)
   await page.goto('./#Finanza')
   await page.getByRole('tab',{name:'Report economici'}).click()
-  await expect(page.getByRole('heading',{name:'Documenti sorgente'})).toBeVisible()
+  await expect(page.getByRole('heading',{name:'Documenti del report'})).toBeVisible()
   await expect(page.getByRole('row',{name:/INV-001/})).toContainText('600,00')
   const query=page.waitForRequest(r=>r.url().includes('finance.economics.dashboard') && new URL(r.url()).searchParams.get('practitioner')==='PR-001')
   await page.getByRole('combobox',{name:'Professionista'}).selectOption('PR-001')
@@ -1930,8 +1932,8 @@ test('rettifica nota conserva riferimento alla versione precedente', async ({ pa
   const drawer = page.getByRole('dialog', { name: 'Paziente Sintetico' })
   await drawer.getByRole('tab', { name: 'Note' }).click()
   await expect(drawer.getByText('Ultima rettifica registrata')).toBeVisible()
-  await expect(drawer.getByText('Cronologia precedenti (1)')).toBeVisible()
-  await drawer.getByText('Cronologia precedenti (1)').click()
+  await expect(drawer.getByText('Versioni precedenti (1)')).toBeVisible()
+  await drawer.getByText('Versioni precedenti (1)').click()
   await expect(drawer.getByText('Nota sintetica', { exact: true })).toBeVisible()
   await drawer.getByRole('button', { name: 'Rettifica' }).click()
   await drawer.getByRole('textbox', { name: 'Rettifica nota' }).fill('Nota sintetica rettificata')
@@ -2268,7 +2270,7 @@ test('AUDIT-05: orari multipli non possono essere salvati senza revisione', asyn
   await dialog.getByLabel('Motivo').fill('Rettifica prova')
   await expect(dialog.getByRole('button', { name: 'Conferma' })).toBeDisabled()
   expect(writes.find(write => write.method.endsWith('availability.set_schedule'))).toBeUndefined()
-  await dialog.getByRole('checkbox', { name: /Ho verificato le fasce precedenti/ }).check()
+  await dialog.getByRole('checkbox', { name: /Ho confrontato le fasce precedenti/ }).check()
   await dialog.getByRole('button', { name: 'Conferma' }).click()
   await expect.poll(() => writes.find(write => write.method.endsWith('availability.set_schedule'))).toBeTruthy()
   const payload = writes.find(write => write.method.endsWith('availability.set_schedule'))!.body
@@ -2459,7 +2461,7 @@ test('CORE #173: etichetta pagamento sintetico non espone il codice tecnico', ()
   // Il vecchio Report aveva una colonna Metodo; nelle due dashboard approvate
   // il formatter resta necessario nei dettagli operativi che la utilizzano.
   const label=paymentMethodLabel('CC-MVP-POS-2f7eae6f7a09 Carta POS')
-  expect(label).toBe('Carta POS · terminale 2f7e')
+  expect(label).toBe('POS')
   expect(label).not.toContain('CC-MVP-POS-2f7eae6f7a09')
 })
 
@@ -2800,8 +2802,8 @@ test('AUDIT-07: form cancellazione mostra anteprima deterministica senza gergo i
   await expect(previewCard).toBeVisible()
 
   await expect(previewCard).not.toContainText('(«Dovuto»)')
-  await expect(previewCard).toContainText('Stima calcolata secondo il fuso Europe/Rome')
-  await expect(previewCard).toContainText('server alla conferma')
+  await expect(previewCard).toContainText('Orario italiano.')
+  await expect(previewCard).toContainText('quando confermi la cancellazione')
 })
 
 test('AUDIT-07: notifiche Direzione ripulite da gergo Notification Log in-app e spaziature corrette', async ({ page }) => {
@@ -2833,7 +2835,7 @@ test('AUDIT-07: notifiche Direzione ripulite da gergo Notification Log in-app e 
   await page.goto('./#Notifiche')
   const panel = page.locator('.panel').filter({ has: page.getByRole('heading', { name: 'Notifiche e comunicazioni interne' }) })
   await expect(panel).not.toContainText('Notification Log in-app')
-  await expect(panel).toContainText('Le comunicazioni e i promemoria sono gestiti come avvisi interni all’applicazione; nessun fornitore email esterno è collegato.')
+  await expect(panel).toContainText('Gli avvisi compaiono qui. Non viene inviata alcuna email.')
 
   await expect(panel).toContainText('15/10/2026. Coordinate per bonifico bancario del centro.')
   await expect(panel).not.toContainText('15/10/2026.Coordinate')
@@ -2926,8 +2928,8 @@ test('dashboard report: viste, filtri e saldo parziale', async ({ page }) => {
   await page.getByLabel('Stato pagamento').selectOption('Parziale')
   await expect(page.getByText('Persona sintetica')).toBeVisible()
   await expect(page.getByRole('link',{name:'Esporta CSV'})).toHaveAttribute('href', /payment_state=Parziale/)
-  await page.getByRole('button', {name:'Report cliente'}).click()
-  await expect(page.getByRole('heading', {name:'Report cliente'}).first()).toBeVisible()
+  await page.getByRole('button', {name:'Report intestatari'}).click()
+  await expect(page.getByRole('heading', {name:'Report intestatari'}).first()).toBeVisible()
   await page.screenshot({path:`/tmp/cc156-report-client-${test.info().project.name}.png`,fullPage:true})
   await page.getByRole('button', {name:'Report professionista'}).click()
   await expect(page.getByText('Persona sintetica')).toBeVisible()
@@ -2941,7 +2943,7 @@ test('dashboard report: stato vuoto senza overflow anche tablet', async ({page})
   await page.goto('./#Report')
   await expect(page.getByText('Nessuna seduta nel periodo')).toBeVisible()
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  await page.getByRole('button',{name:'Report cliente'}).click()
+  await page.getByRole('button',{name:'Report intestatari'}).click()
   await expect(page.getByText('Nessun dato nel periodo.').first()).toBeVisible()
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
@@ -2949,7 +2951,7 @@ test('dashboard report: stato vuoto senza overflow anche tablet', async ({page})
 test('dashboard report: commercialista accede solo al report cliente', async ({page}) => {
   await mockApi(page, [], true, {}, {}, null, {can_write:false,is_manager:false}, false)
   await page.goto('./#Report')
-  await expect(page.getByRole('heading',{name:'Report cliente'}).first()).toBeVisible()
+  await expect(page.getByRole('heading',{name:'Report intestatari'}).first()).toBeVisible()
   await expect(page.getByRole('button',{name:'Report professionista'})).toHaveCount(0)
   await expect(page.getByRole('button',{name:'Pazienti',exact:true})).toHaveCount(0)
 })
@@ -2962,4 +2964,49 @@ test('Nuovo professionista non richiede reparto o qualifica', async ({page}) => 
   await expect(dialog.getByLabel('Reparto')).toHaveCount(0)
   await expect(dialog.getByLabel('Qualifica')).toHaveCount(0)
   await expect(dialog.getByLabel('Email personale iniziale (contatto e accesso)')).toBeVisible()
+})
+
+test('Qualità Premium: cambio di passo, ordine degli orari e validazione italiana', async ({page}) => {
+  await mockApi(page)
+  await page.route('**/api/method/centrochange_core.scheduling.public_booking.available_slots*', route => route.fulfill({
+    json: { message: { mode: 'sede', route: 'Marco', duration: 20, price: 0, currency: 'EUR',
+      slots: [{ date: '2026-12-15', time: '14:00:00' }, { date: '2026-12-15', time: '9:00:00' }] } }
+  }))
+  await page.goto('./public.html')
+  await page.getByRole('radio', {name: /^In sede/}).check()
+  await page.getByRole('button', {name: 'Continua'}).click()
+  await expect(page.getByRole('heading', {level: 1})).toBeFocused()
+  await page.getByRole('radio', {name: /Marco/}).check()
+  await page.getByRole('button', {name: 'Continua'}).click()
+  await page.getByRole('button', {name: 'Cerca disponibilità'}).click()
+  const hours = page.getByRole('radiogroup', {name: 'Orari disponibili'}).getByRole('radio')
+  await expect(hours.first()).toHaveAccessibleName(/09:00/)
+  await hours.first().check()
+  await page.getByRole('button', {name: 'Continua'}).click()
+  const title = page.getByRole('heading', {level: 1})
+  await expect(title).toBeFocused()
+  await expect(title).toBeInViewport()
+  await page.getByRole('button', {name: 'Conferma primo incontro'}).click()
+  const first = page.getByRole('textbox', {name: /^Nome/})
+  await expect(first).toBeFocused()
+  expect(await first.evaluate(el => (el as HTMLInputElement).validationMessage)).toContain('Compila')
+})
+
+test('Qualità Premium: una risposta illeggibile o tecnica non conferma la ricerca', async ({page}) => {
+  await mockApi(page)
+  await page.goto('./public.html')
+  await page.getByRole('radio', {name: /^Online/}).check()
+  await page.getByRole('button', {name: 'Continua'}).click()
+  await page.getByRole('radio', {name: /Marco/}).check()
+  await page.getByRole('button', {name: 'Continua'}).click()
+  const url = '**/api/method/centrochange_core.scheduling.public_booking.available_slots*'
+  const button = page.getByRole('button', {name: 'Cerca disponibilità'})
+  await page.route(url, route => route.fulfill({ status: 500, json: {
+    exc_type: 'ValidationError', _server_messages: JSON.stringify([JSON.stringify({message: '<b>Payment Entry</b> exception in frappe.db'})]) } }))
+  await button.click()
+  await expect(page.getByRole('alert')).toHaveText('Operazione non riuscita. Verifica i dati e riprova.')
+  await page.route(url, route => route.fulfill({ status: 200, contentType: 'text/html', body: 'Gateway response' }))
+  await button.click()
+  await expect(page.getByRole('alert')).toContainText('Risposta non disponibile')
+  await expect(page.getByRole('button', {name:'Continua'})).toBeDisabled()
 })

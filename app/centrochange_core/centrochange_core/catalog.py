@@ -59,6 +59,19 @@ def _enabled_snapshot(center, doc):
         snapshot(doc.appointment_type, center)
 
 
+ITEM_LINK = {
+    'Item Price': 'item_code', 'Appointment Type': 'cc_service_item', 'CC Package Template': 'service_item',
+}
+
+
+def _item_labels(item_codes):
+    if not item_codes:
+        return {}
+    items = frappe.get_list('Item', filters={'name': ['in', list(item_codes)]},
+                            fields=['name', 'item_name'], page_length=len(item_codes))
+    return {item.name: item.item_name for item in items if item.item_name}
+
+
 @frappe.whitelist(methods=['GET'])
 def records(center, kind, limit=50, offset=0, search=''):
     if kind not in FIELDS:
@@ -77,6 +90,8 @@ def records(center, kind, limit=50, offset=0, search=''):
                    'customer': ['is', 'not set'], 'supplier': ['is', 'not set'], 'batch_no': ['is', 'not set']}
     else:
         filters = {'service_item': ['in', scope['items'] or ['']]}
+    link = ITEM_LINK.get(kind)
+    labels = _item_labels(scope['items']) if link else {}
     options = {}
     if search:
         needle = '%' + search.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%'
@@ -90,8 +105,16 @@ def records(center, kind, limit=50, offset=0, search=''):
             options['or_filters'] = {'item_code': ['like', needle], 'name': ['like', needle]}
         elif kind == 'CC Package Template':
             options['or_filters'] = {'title': ['like', needle], 'service_item': ['like', needle], 'name': ['like', needle]}
+        if link:
+            matching = [code for code, label in labels.items()
+                        if search.casefold() in label.casefold() or search.casefold() in code.casefold()]
+            if matching:
+                options['or_filters'][link] = ['in', matching]
     rows = frappe.get_list(kind, filters=filters, fields=FIELDS[kind], order_by='modified desc',
                            start=offset, page_length=limit + 1, **options)
+    if link:
+        for row in rows[:limit]:
+            row.service_item_label = labels.get(getattr(row, link))
     return {'rows': rows[:limit], 'has_more': len(rows) > limit}
 
 
@@ -106,7 +129,11 @@ def detail(center, kind, name):
         item = frappe.get_doc('Item', doc.item_code)
         if doc.customer or doc.supplier or doc.batch_no or (doc.uom and doc.uom != item.stock_uom):
             frappe.throw('Tariffa fuori perimetro', frappe.PermissionError)
-    return {field: doc.get(field) for field in FIELDS[kind]}
+    record = {field: doc.get(field) for field in FIELDS[kind]}
+    if kind in ITEM_LINK:
+        code = record[ITEM_LINK[kind]]
+        record['service_item_label'] = _item_labels([code]).get(code) if code else None
+    return record
 
 
 @frappe.whitelist(methods=['POST'])

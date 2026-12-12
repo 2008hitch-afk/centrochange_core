@@ -134,11 +134,9 @@ def position(patient, center):
                 'payment': payment, 'posting_pending':pending})
     # The method menu uses native accounts already configured for this synthetic company.
     company = frappe.db.get_value('Branch', center, 'cc_company')
-    methods = frappe.db.sql('''select distinct m.name from `tabMode of Payment` m
-        join `tabMode of Payment Account` a on a.parent=m.name
-        join `tabAccount` ac on ac.name=a.default_account
-        where m.enabled=1 and a.company=%s and ac.company=a.company and ac.disabled=0
-        and ac.is_group=0 and ac.account_type in ('Cash','Bank') order by m.name''', (company,), pluck=True)
+    from centrochange_core.finance.catalog import public_methods
+    options = public_methods(company)
+    methods = [m['name'] for m in options]
     family = []
     customer = frappe.db.get_value('Patient', patient, 'customer')
     if customer:
@@ -149,7 +147,7 @@ def position(patient, center):
     history.sort(key=lambda r:(r['date'],r['name']), reverse=True)
     due = [r for r in rows if r['remaining'] > 0 and not r['allocation_pending']]
     return {'patient': patient, 'customer': customer, 'sessions': rows, 'due_count': len(due),
-            'due_total': sum(_minor(r['remaining']) for r in due)/100, 'receipts': history, 'methods': methods,
+            'due_total': sum(_minor(r['remaining']) for r in due)/100, 'receipts': history, 'methods': methods, 'payment_labels': {m['name']:m['label'] for m in options},
             'pending_posting_total':sum(_minor(r['amount']) for r in history if r.get('posting_pending'))/100,
             'related_patients': family, 'unallocated_count': sum(r['allocation_pending'] for r in rows)}
 
@@ -298,11 +296,19 @@ def payment_configuration():
     accounts = current_rows('Account', {'company':company,'disabled':0,'is_group':0,
                             'account_currency':'EUR','account_type':['in',['Bank','Cash']]},
                             fields=['name','account_name','account_type'])
-    methods = current_rows('Mode of Payment', {'enabled':1}, fields=['name','type'])
-    mapped = {r.parent:r.default_account for r in current_rows('Mode of Payment Account',{'company':company},
-                                                                fields=['parent','default_account'])}
-    return {'company':company,'accounts':accounts,'methods':[
-        {**r,'account':mapped.get(r.name)} for r in methods]}
+    from centrochange_core.finance.catalog import payment_methods, payment_label
+    configured = payment_methods(company)
+    labels = {m['label'] for m in configured}
+    # Offer familiar additional methods only. Never select an unmapped method for a transaction.
+    candidates = current_rows('Mode of Payment', {'enabled': 1}, fields=['name','type'])
+    for label in ('Contanti', 'POS', 'Bonifico'):
+        if label in labels or any(payment_label(m['name'], m['type']) == label for m in configured):
+            continue
+        matches = [r for r in candidates if payment_label(r.name, r.type) == label]
+        native = next((r for r in matches if r.name == label), matches[0] if matches else None)
+        configured.append({'name': native.name if native else label, 'type': native.type if native else
+                           ('Cash' if label == 'Contanti' else 'Bank'), 'account': None, 'label': label})
+    return {'company': company, 'accounts': accounts, 'methods': configured}
 
 
 @frappe.whitelist(methods=['POST'])

@@ -5,7 +5,7 @@ const labels: Record<string, string> = {
   appointment: 'Seduta', appointment_label: 'Seduta', amount: 'Importo', amount_known: 'Importo definito',
   assignee: 'Responsabile', attempt_count: 'Tentativi', cc_incoming_source: 'XML ricevuto',
   center: 'Centro', condition_details: 'Dettaglio condizione', corrects: 'Corregge',
-  currency: 'Valuta', customer: 'Cliente', date: 'Data', defer_until: 'Rinvio fino al',
+  currency: 'Valuta', customer: 'Intestatario', date: 'Data', defer_until: 'Rinvio fino al',
   deposit: 'Entrata', detected_at: 'Rilevata il', direction: 'Direzione',
   docstatus: 'Stato documento', due_at: 'Scadenza', error_class: 'Esito',
   exception_type: 'Condizione', expected_amount: 'Compenso atteso', external_protocol: 'Protocollo esterno',
@@ -22,6 +22,9 @@ const labels: Record<string, string> = {
 }
 
 const values: Record<string, string> = {
+  'Incoming Invoice Review':'Fattura ricevuta da verificare', 'Professional Expectation Review':'Compenso da verificare',
+  'Professional Invoice Difference':'Differenza sulla fattura del professionista', 'Professional Supplier Mapping':'Collegamento del professionista al fornitore',
+  'In Progress':'In lavorazione', Deferred:'Rinviata', Assigned:'Assegnata',
   Receive: 'Incasso', Pay: 'Pagamento', 'Internal Transfer': 'Giroconto',
   Draft: 'Bozza', Submitted: 'Confermato', Cancelled: 'Annullato',
   Return: 'Nota di credito o debito', 'Credit Note Issued': 'Nota di credito emessa', 'Debit Note Issued': 'Nota di debito emessa',

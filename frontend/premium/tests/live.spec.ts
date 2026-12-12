@@ -159,7 +159,7 @@ test('all eleven live archives render a list or a genuine empty state', async ({
     await expect(page.getByRole('navigation', { name: 'Tipi di archivio' })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Archivi' })).toBeVisible()
     for (const label of ['Pazienti', 'Professionisti', 'Articoli', 'Tariffe', 'Tipi seduta',
-      'Servizi del centro', 'Modelli pacchetto', 'Fatture pazienti', 'Fatture professionisti',
+      'Servizi del centro', 'Modelli pacchetto', 'Fatture pazienti', 'Fatture ricevute',
       'Pagamenti']) {
       await page.getByRole('navigation', { name: 'Tipi di archivio' }).getByRole('button', { name: label, exact: true }).click()
       await expect(page.locator('.archive-panel h2')).toHaveText(label)
@@ -181,7 +181,7 @@ test('eleven live detail cards open with authorized records', async ({ browser }
     if (await selector.inputValue() !== fixture.center_a) await selector.selectOption(fixture.center_a)
     await expect(page.getByRole('navigation', { name: 'Tipi di archivio' })).toBeVisible()
     const labels = ['Pazienti', 'Professionisti', 'Articoli', 'Tariffe', 'Tipi seduta',
-      'Servizi del centro', 'Modelli pacchetto', 'Fatture pazienti', 'Fatture professionisti',
+      'Servizi del centro', 'Modelli pacchetto', 'Fatture pazienti', 'Fatture ricevute',
       'Pagamenti']
     for (const [index, label] of labels.entries()) {
       await page.getByRole('navigation', { name: 'Tipi di archivio' }).getByRole('button', { name: label, exact: true }).click()

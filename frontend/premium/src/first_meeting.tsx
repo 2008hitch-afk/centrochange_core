@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react'
-import { ArrowLeft, ArrowRight, CalendarDays, Check, Mail, MapPin, MonitorPlay, ShieldCheck, Sparkles, UserRound } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { ArrowLeft, ArrowRight, CalendarDays, Check, CalendarCheck, MapPin, MonitorPlay, ShieldCheck, UserRound } from 'lucide-react'
 import { type Row, displayDate, requestKey, romeToday, schedule, time } from './api'
 import { DateInput, Field, FormError } from './ui'
 
@@ -28,6 +28,15 @@ export function FirstMeeting() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [confirmed, setConfirmed] = useState(false)
+  const content = useRef<HTMLDivElement>(null)
+  const previousStep = useRef(0)
+  useEffect(() => {
+    if (previousStep.current === step) return
+    previousStep.current = step
+    const heading = content.current?.querySelector('h1')
+    heading?.focus({ preventScroll: true })
+    content.current?.scrollIntoView({ block: 'start' })
+  }, [step])
   const generation = useRef(0)
   const keys = useRef<Record<string, string>>({})
   const chosenSlot = projection?.slots.find(slot => slot.date + ' ' + slot.time === selected)
@@ -57,13 +66,22 @@ export function FirstMeeting() {
       if (id !== generation.current) return
       if (data.mode !== mode || data.route !== route || Number(data.duration) !== 20 ||
         Number(data.price) !== 0 || data.currency !== 'EUR' || !Array.isArray(data.slots)) {
-        throw new Error('Il colloquio gratuito non è configurato correttamente. Contatta la segreteria.')
+        throw new Error('In questo momento il colloquio non è prenotabile online. Contatta la segreteria.')
       }
-      setProjection(data)
+      const slots = [...data.slots].sort((a, b) => a.date.localeCompare(b.date) || time(a.time).localeCompare(time(b.time)))
+      setProjection({ ...data, slots })
     } catch (failure) {
       if (id === generation.current) setError(errorText(failure))
     } finally {
       if (id === generation.current) setBusy(false)
+    }
+  }
+  const validateDetails = (input: HTMLInputElement) => {
+    input.setCustomValidity('')
+    if (input.validity.valueMissing) input.setCustomValidity('Compila questo campo per continuare.')
+    else if (input.validity.typeMismatch) input.setCustomValidity('Inserisci un indirizzo email valido.')
+    else if (input.validity.patternMismatch) {
+      input.setCustomValidity(input.autocomplete === 'postal-code' ? 'Inserisci un CAP di cinque cifre.' : 'Inserisci la sigla di due lettere della provincia.')
     }
   }
   const submit = async () => {
@@ -111,7 +129,7 @@ export function FirstMeeting() {
       <span className="booking-top-caption"><ShieldCheck size={17} aria-hidden="true" /> Prenotazione protetta</span>
     </header>
     <div className="booking-layout">
-      <div id="booking-content" className="booking-main" tabIndex={-1}>
+      <div ref={content} id="booking-content" className="booking-main" tabIndex={-1}>
         {step < 4 && <nav className="booking-progress" aria-label="Avanzamento prenotazione">
           {steps.map((label, i) => <span key={label} aria-current={step === i ? 'step' : undefined}
             className={'booking-progress-item ' + (i <= step ? 'active' : '')}>
@@ -120,39 +138,31 @@ export function FirstMeeting() {
           </span>)}
         </nav>}
         {step === 0 && <section className="booking-stage">
-          <p className="booking-eyebrow">IL TUO PRIMO PASSO</p>
-          <h1>Prenota il tuo primo incontro</h1>
-          <p className="booking-intro">Inizia con un colloquio conoscitivo gratuito di 20 minuti con uno dei Direttori del centro.</p>
+          <h1 tabIndex={-1}>Prenota il tuo primo incontro</h1>
+          <p className="booking-intro">Il primo colloquio dura 20 minuti ed è gratuito. Puoi incontrare Marco o Francesca.</p>
           <h2>Scegli come incontrarci</h2>
           <div className="booking-mode-list" role="radiogroup" aria-label="Modalità del primo incontro">
             <label className={'booking-mode ' + (mode === 'sede' ? 'chosen' : '')}>
               <input type="radio" name="booking-mode" checked={mode === 'sede'} onChange={() => selectMode('sede')} />
               <span className="booking-option-icon"><MapPin size={24} aria-hidden="true" /></span>
               <span className="booking-option-copy"><strong>In sede</strong>
-                <small>Colloquio conoscitivo gratuito di 20 min in sede con il Direttore.</small></span>
+                <small>Incontra il direttore presso il centro.</small></span>
               <span className="booking-option-check"><Check size={17} aria-hidden="true" /></span>
             </label>
             <label className={'booking-mode ' + (mode === 'online' ? 'chosen' : '')}>
               <input type="radio" name="booking-mode" checked={mode === 'online'} onChange={() => selectMode('online')} />
               <span className="booking-option-icon"><MonitorPlay size={24} aria-hidden="true" /></span>
               <span className="booking-option-copy"><strong>Online</strong>
-                <small>Colloquio conoscitivo gratuito di 20 min a distanza con il Direttore.</small></span>
+                <small>Partecipa al colloquio a distanza.</small></span>
               <span className="booking-option-check"><Check size={17} aria-hidden="true" /></span>
             </label>
           </div>
-          <div className="booking-includes-box" aria-label="Cosa include il percorso">
-            <div className="booking-includes-title"><Sparkles size={18} aria-hidden="true" /><strong>Cosa include il percorso</strong></div>
-            <ul className="booking-includes-list">
-              <li><strong>Primo colloquio conoscitivo di 20 minuti</strong> con uno dei due Direttori (<strong>gratuito</strong>).</li>
-              <li>Le eventuali sedute successive vengono concordate con la segreteria.</li>
-            </ul>
-          </div>
+          <p className="booking-followup">Le eventuali sedute successive vengono concordate con la segreteria.</p>
           <button type="button" className="booking-primary" disabled={!mode} onClick={next}>Continua <ArrowRight size={18} aria-hidden="true" /></button>
         </section>}
         {step === 1 && <section className="booking-stage">
-          <p className="booking-eyebrow">SCEGLI CHI INCONTRARE</p>
-          <h1>Con quale Direttore vuoi parlare?</h1>
-          <p className="booking-intro">Seleziona Marco oppure Francesca: gli orari disponibili dipendono dal Direttore scelto.</p>
+          <h1 tabIndex={-1}>Con chi vuoi parlare?</h1>
+          <p className="booking-intro">Scegli il direttore per vedere i suoi orari disponibili.</p>
           <div className="booking-director-list" role="radiogroup" aria-label="Direttore">
             {(['Marco', 'Francesca'] as Director[]).map(name => <label key={name} className={'booking-director ' + (route === name ? 'chosen' : '')}>
               <input type="radio" name="booking-director" checked={route === name} onChange={() => selectDirector(name)} />
@@ -165,9 +175,8 @@ export function FirstMeeting() {
             <button type="button" className="booking-primary" disabled={!route} onClick={next}>Continua <ArrowRight size={18} aria-hidden="true" /></button></div>
         </section>}
         {step === 2 && <section className="booking-stage">
-          <p className="booking-eyebrow">SCEGLI QUANDO</p>
-          <h1>Scegli giorno e orario</h1>
-          <p className="booking-intro">Disponibilità reale di {route} per il colloquio {mode === 'sede' ? 'in sede' : 'online'} di 20 minuti.</p>
+          <h1 tabIndex={-1}>Scegli giorno e orario</h1>
+          <p className="booking-intro">Cerca un orario con {route} per il colloquio {mode === 'sede' ? 'in sede' : 'online'} di 20 minuti.</p>
           <form className="booking-calendar-form" onSubmit={event => { event.preventDefault(); void search() }}>
             <Field label="Mostra disponibilità a partire dal" required>
               <DateInput required value={start} onChange={value => { setStart(value); invalidate() }} />
@@ -192,10 +201,12 @@ export function FirstMeeting() {
             <button type="button" className="booking-primary" disabled={!chosenSlot || busy} onClick={next}>Continua <ArrowRight size={18} aria-hidden="true" /></button></div>
         </section>}
         {step === 3 && <section className="booking-stage">
-          <p className="booking-eyebrow">QUASI FATTO</p>
-          <h1>Completa la prenotazione</h1>
+          <h1 tabIndex={-1}>Completa la prenotazione</h1>
           <p className="booking-intro">Inserisci i tuoi dati per confermare il primo colloquio.</p>
-          <form className="booking-details" onSubmit={event => { event.preventDefault(); void submit() }}>
+          <form className="booking-details"
+            onInput={event => { if (event.target instanceof HTMLInputElement) validateDetails(event.target) }}
+            onInvalid={event => { if (event.target instanceof HTMLInputElement) validateDetails(event.target) }}
+            onSubmit={event => { event.preventDefault(); void submit() }}>
             <div className="booking-form-row"><Field label="Nome" required><input required autoComplete="given-name" maxLength={80} value={firstName} onChange={event => setFirstName(event.target.value)} /></Field>
               <Field label="Cognome" required><input required autoComplete="family-name" maxLength={80} value={lastName} onChange={event => setLastName(event.target.value)} /></Field></div>
             <Field label="Email" required><input required type="email" autoComplete="email" maxLength={140} value={email} onChange={event => setEmail(event.target.value)} /></Field>
@@ -219,10 +230,10 @@ export function FirstMeeting() {
         </section>}
         {step === 4 && confirmed && <section className="booking-stage booking-success" role="status">
           <span className="booking-success-icon"><Check size={32} aria-hidden="true" /></span>
-          <h1>Prenotazione registrata</h1>
+          <h1 tabIndex={-1}>Prenotazione registrata</h1>
           <p>Il tuo colloquio conoscitivo gratuito di 20 minuti {mode === 'sede' ? 'in sede' : 'online'} con {route} è confermato per il <strong>{chosenSlot ? displayDate(chosenSlot.date) : ''}</strong> alle <strong>{chosenSlot ? time(chosenSlot.time) : ''}</strong>.</p>
           <p><strong>Da pagare online: 0 €.</strong></p>
-          <p className="booking-success-note"><Mail size={18} aria-hidden="true" /> Le conferme via email sono abilitate solo quando il centro avrà completato la configurazione del servizio.</p>
+          <p className="booking-success-note"><CalendarCheck size={18} aria-hidden="true" /> Conserva giorno e ora del colloquio. Per variazioni, contatta la segreteria.</p>
         </section>}
       </div>
       <aside className="booking-summary" aria-label="Riepilogo della prenotazione">{summary}</aside>

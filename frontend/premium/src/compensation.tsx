@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { type Boot, type FinanceBoot, displayDate, finance, money, requestKey, romeToday } from './api'
-import { Button, Empty, Field, FormError, Metric, Modal, SearchableSelect, type Feedback, useAction } from './ui'
+import { Button, DateInput, Empty, Field, FormError, Metric, Modal, SearchableSelect, type Feedback, useAction } from './ui'
 import { demoText } from './demo_labels'
 
 type Session = { appointment:string; date:string; center:string; service:string; paid:boolean; theoretical:number|null; suggested:number; authorized:number; deferred:number|null; remaining:number|null; adjustment:number; allocation_pending?:boolean; historical_billed?:number|null; carryover:boolean }
@@ -27,20 +27,20 @@ function Conditions({center,practitioner,boot,feedback,done}: Props & {practitio
   const items=boot && 'items' in boot ? boot.items.map(i=>({value:String(i.name),label:demoText(i.item_name || i.name)})) :
     boot && 'services' in boot ? boot.services.filter(i=>i.cc_service_item).map(i=>({value:i.cc_service_item!,label:demoText(i.cc_service_label || i.name)})) : []
   return <Modal title="Nuova condizione economica" onClose={done}>
-    <form className="form-grid" onSubmit={e=>{e.preventDefault();void run(()=>finance('professional_economics.configure_rule',{
+    <form className="form-grid" onSubmit={e=>{e.preventDefault();if(from && through && through<from)return;void run(()=>finance('professional_economics.configure_rule',{
       center,practitioner,service_item:service || null,valid_from:from,valid_to:through || null,value,currency:'EUR',basis,
       unpaid_policy:unpaid,periodicity:period,suggestion_threshold:limit || null,request_key:key.current,reason},true),'Condizione economica registrata.')}}>
       <Field label="Servizio"><select value={service} onChange={e=>setService(e.target.value)}><option value="">Tutti i servizi</option>
         {items.map(i=><option key={i.value} value={i.value}>{i.label}</option>)}</select></Field>
       <Field label="Calcolo"><select value={basis} onChange={e=>setBasis(e.target.value)}><option value="Fixed Amount">Importo per seduta</option><option value="Percentage">Percentuale sulla tariffa storica</option></select></Field>
       <Field label={basis==='Percentage'?'Percentuale':'Compenso per seduta (€)'} required><input type="number" step=".01" min="0" max={basis==='Percentage'?100:undefined} value={value} onChange={e=>setValue(e.target.value)} required/></Field>
-      <Field label="Decorrenza" required><input type="date" value={from} onChange={e=>setFrom(e.target.value)} required/></Field>
-      <Field label="Valida fino al"><input type="date" min={from} value={through} onChange={e=>setThrough(e.target.value)}/></Field>
+      <Field label="Decorrenza" required><DateInput value={from} onChange={setFrom} required/></Field>
+      <Field label="Valida fino al"><DateInput min={from} value={through} onChange={setThrough}/></Field>
       <Field label="Liquidazione suggerita"><select value={unpaid} onChange={e=>setUnpaid(e.target.value)}><option value="Paid Only">Solo sedute incassate</option><option value="Include Unpaid">Anche sedute non incassate</option></select></Field>
       {unpaid==='Include Unpaid'&&<Field label="Soglia suggerita di sedute non incassate per paziente"><input type="number" min="0" step="1" value={limit} onChange={e=>setLimit(e.target.value)}/></Field>}
       <Field label="Periodicità"><select value={period} onChange={e=>setPeriod(e.target.value)}>{Object.entries(periods).map(([v,l])=><option value={v} key={v}>{l}</option>)}</select></Field>
       <Field label="Motivazione" required><input value={reason} onChange={e=>setReason(e.target.value)} required/></Field>
-      <FormError error={error}/><Button disabled={busy}>Salva condizione</Button>
+      <FormError error={from && through && through<from?'La data finale deve seguire la decorrenza.':error}/><Button disabled={busy || Boolean(from && through && through<from)}>Salva condizione</Button>
     </form>
   </Modal>
 }
@@ -112,17 +112,18 @@ export function CompensationPanel({center,practitioner,readOnlyPersonal=false,fe
   useEffect(()=>{
     let active=true
     setData(null);setError('');setOpened(null);setAction(null);setKeys([])
+    if(from && through && through<from){setError('La data finale deve seguire la data iniziale.');return}
     if(center&&(id||readOnlyPersonal))finance<Summary>('compensation.summary',{center,practitioner:readOnlyPersonal?'':id,start:from,end:through,include_carryover:carryover?1:0})
       .then(result=>{if(active)setData(result)}).catch(e=>{if(active)setError(e instanceof Error?e.message:'Caricamento non riuscito.')})
     return ()=>{active=false}
   },[center,id,readOnlyPersonal,from,through,carryover,version])
   const choices=(boot?.practitioners || []).map(p=>({value:p.name,label:demoText(p.practitioner_name || p.name)}))
-  return <section className="panel" aria-label="Compensi professionisti">
+  return <section className="panel panel-body finance-panel" aria-label="Compensi professionisti">
     <div className="panel-heading"><h2>{readOnlyPersonal?'I miei compensi':'Condizioni economiche e compensi'}</h2></div>
     <div className="form-grid">
       {!practitioner&&!readOnlyPersonal&&<SearchableSelect label="Professionista" options={choices} value={id} onChange={setSelectedPro}/>}
-      <Field label="Dal"><input type="date" value={from} onChange={e=>setFrom(e.target.value)}/></Field>
-      <Field label="Al"><input type="date" min={from} value={through} onChange={e=>setThrough(e.target.value)}/></Field>
+      <Field label="Dal"><DateInput value={from} onChange={setFrom}/></Field>
+      <Field label="Al"><DateInput min={from} value={through} onChange={setThrough}/></Field>
       {from&&<label><input type="checkbox" checked={carryover} onChange={e=>setCarryover(e.target.checked)}/> Includi residui dei periodi precedenti</label>}
     </div>
     <FormError error={error}/>

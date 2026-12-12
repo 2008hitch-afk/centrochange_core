@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { type Boot, type FinanceBoot, type Row, finance, money, displayDate, romeToday } from './api'
+import { useEffect, useState, type KeyboardEvent } from 'react'
+import { type Boot, type ExpenseCategory, type FinanceBoot, type Row, finance, money, displayDate, romeToday } from './api'
 import { Button, DataTable, DateInput, Empty, Field, FormError, Heading, Metric, SearchableSelect, type Feedback } from './ui'
 import { PatientBilling, PaymentConfiguration } from './patient_billing'
 import { CompensationPanel } from './compensation'
@@ -13,7 +13,7 @@ const tabs = ['Panoramica economica', 'Incassi e crediti', 'Fatture emesse', 'Co
 type Tab = typeof tabs[number]
 type Props = { boot: FinanceBoot; operations: Boot | null; center: string; feedback: Feedback }
 const failure = (cause: unknown) => cause instanceof Error ? cause.message : 'Caricamento non riuscito.'
-const sourceTypes: Record<string,string> = {'Sales Invoice':'Fattura emessa','CC Economic Source Link':'Riga di prestazione','Purchase Invoice':'Fattura ricevuta','Payment Entry':'Movimento di pagamento','Patient Appointment':'Seduta','CC Operational Receipt':'Incasso seduta','CC Compensation Statement':'Prospetto compensi'}
+const sourceTypes: Record<string,string> = {'Sales Invoice':'Fattura emessa','CC Economic Source Link':'Prestazione','Purchase Invoice':'Fattura ricevuta','Payment Entry':'Pagamento','Patient Appointment':'Seduta','CC Operational Receipt':'Incasso seduta','CC Compensation Statement':'Prospetto compensi'}
 const moneyCell = (value: unknown) => value === null || value === undefined ? 'Da determinare' : money(value)
 const kpis: [string, string][] = [
   ['revenue', 'Fatturato netto'], ['collected','Incassi effettivi'], ['operating_due','Sedute da incassare, non fatturate'],
@@ -23,6 +23,22 @@ const kpis: [string, string][] = [
 ]
 type Overview = { totals: Row; months: Row[]; venues: Row[]; documents: Row[]; limitations: string[] }
 
+const monthFormatter = new Intl.DateTimeFormat('it-IT',{month:'long',year:'numeric',timeZone:'UTC'})
+function reportMonth(value:unknown) {
+  const month=String(value)
+  return /^\d{4}-\d{2}$/.test(month) ? monthFormatter.format(new Date(month+'-01T12:00:00Z')) : month
+}
+function sourceDocument(row:Row) {
+  const name=String(row.name || '')
+  const native=['Sales Invoice','Purchase Invoice','Payment Entry'].includes(String(row.type))
+  const date=displayDate(row.date)
+  const title=native ? name : `${sourceTypes[String(row.type)] || 'Documento'} del ${date}`
+  const text=<>{title}{row.line ? <small className="finance-line">Riga {String(row.line)}</small> : null}</>
+  if(!native || !row.archive_center) return text
+  const query=new URLSearchParams({center:String(row.archive_center),archive_kind:String(row.type),archive_record:name})
+  return <a className="link-button" href={'/premium?'+query+'#Archivi'}>{text}</a>
+}
+
 function EconomicOverview({center, boot, detailed}: {center: string; boot: FinanceBoot; detailed: boolean}) {
   const today = romeToday()
   const [start, setStart] = useState(today.slice(0,7) + '-01')
@@ -30,29 +46,31 @@ function EconomicOverview({center, boot, detailed}: {center: string; boot: Finan
   const [venue, setVenue] = useState(center)
   const [practitioner, setPractitioner] = useState('')
   const [category, setCategory] = useState('')
+  const [sourcePage,setSourcePage]=useState(0)
   const [data, setData] = useState<Overview | null>(null)
   const [error, setError] = useState('')
   useEffect(() => {
     let live = true
-    setError(''); setData(null)
-    finance<Overview>('economics.dashboard',{center:venue,start,end,practitioner,category})
+    setError(''); setData(null);setSourcePage(0)
+    finance<Overview>('economics.dashboard',{center:venue,start,end,practitioner,category,include_documents:detailed?1:0})
       .then(result => { if (live) setData(result) })
       .catch(cause => { if (live) setError(failure(cause)) })
     return () => { live = false }
-  }, [venue,start,end,practitioner,category])
+  }, [venue,start,end,practitioner,category,detailed])
   const columns = [{key:'revenue',label:'Fatturato netto',render:moneyCell},{key:'collected',label:'Incassi',render:moneyCell},{key:'overhead',label:'Costi generali',render:moneyCell},{key:'theoretical',label:'Compensi maturati',render:moneyCell},{key:'margin',label:'Margine',render:moneyCell}]
   return <section className="panel finance-panel"><div className="panel-toolbar"><h2>{detailed ? 'Report economici' : 'Panoramica economica'}</h2><Button variant="secondary" onClick={()=>{setStart(today.slice(0,4)+'-01-01');setEnd(today)}}>Da inizio anno</Button></div>
-    <div className="form-grid inset"><Field label="Dal"><DateInput value={start} onChange={setStart} /></Field><Field label="Al"><DateInput value={end} onChange={setEnd} /></Field>
+    <div className="panel-body finance-report-body"><div className="finance-filters"><Field label="Dal"><DateInput value={start} onChange={setStart} /></Field><Field label="Al"><DateInput value={end} onChange={setEnd} /></Field>
       <Field label="Sede"><select value={venue} onChange={e=>setVenue(e.target.value)}><option value="*">Tutte le sedi autorizzate</option>{boot.centers.map(c=><option key={c.name} value={c.name}>{demoText(c.branch || c.name)}</option>)}</select></Field>
       <Field label="Professionista"><select value={practitioner} onChange={e=>setPractitioner(e.target.value)}><option value="">Tutti</option>{boot.practitioners.map(p=><option key={p.name} value={p.name}>{demoText(p.practitioner_name)}</option>)}</select></Field>
-      <Field label="Categoria di spesa"><select value={category} onChange={e=>setCategory(e.target.value)}><option value="">Tutte</option>{boot.accounts.filter(a=>a.root_type==='Expense' && !a.is_group && !a.disabled).map(a=><option key={String(a.name)}>{String(a.name)}</option>)}</select></Field>
+      <Field label="Categoria di spesa"><select value={category} onChange={e=>setCategory(e.target.value)}><option value="">Tutte</option>{(boot.expense_categories || []).map(a=><option value={a.name} key={a.name}>{a.label}{a.active?'':' (storica)'}</option>)}</select></Field>
     </div><FormError error={error}/>{!data && !error && <p role="status">Caricamento valori economici…</p>}{data && <>
-    <div className="metrics-grid inset">{kpis.map(([key,label])=><Metric key={key} label={label} value={moneyCell(data.totals[key])}/>)}</div>
-    {data.limitations.map(message=><p className="scope-note" key={message}>{message}</p>)}
+    <div className="metrics-grid finance-metrics">{kpis.map(([key,label])=><Metric key={key} label={label} value={moneyCell(data.totals[key])}/>)}</div>
+    {data.totals.margin==null && <p className="scope-note">{category?'Il margine non si calcola per una singola categoria.':'Margine da determinare. Verifica le condizioni dei compensi e le fatture dei professionisti.'}</p>}
+    <details className="finance-definitions"><summary>Come leggere gli importi</summary>{data.limitations.map(message=><p key={message}>{message}</p>)}</details>
     <h3>Confronto sedi</h3><DataTable rows={data.venues} columns={[{key:'label',label:'Sede'},...columns]}/>
-    <h3>Andamento mensile</h3><DataTable rows={data.months} columns={[{key:'label',label:'Mese'},...columns]}/>
-    {detailed && <><h3>Documenti sorgente</h3><DataTable rows={data.documents} columns={[{key:'date',label:'Data',render:displayDate},{key:'type',label:'Tipo',render:v=>sourceTypes[String(v)] || String(v)},{key:'name',label:'Documento'},{key:'label',label:'Sede'},{key:'amount',label:'Importo',render:moneyCell},{key:'measure',label:'Voce',render:v=>kpis.find(([key])=>key===v)?.[1] || 'Da determinare'}]}/></>}
-  </>}</section>
+    <h3>Andamento mensile</h3><DataTable rows={data.months} columns={[{key:'label',label:'Mese',render:reportMonth},...columns]}/>
+    {detailed && <><h3>Documenti del report</h3><p className="scope-note">Le righe distinguono le singole prestazioni e le voci attribuite a ciascun documento.</p><DataTable rows={data.documents.slice(sourcePage*30,(sourcePage+1)*30)} columns={[{key:'date',label:'Data',render:displayDate},{key:'type',label:'Tipo',render:v=>sourceTypes[String(v)] || String(v)},{key:'name',label:'Documento',render:(_,r)=>sourceDocument(r)},{key:'label',label:'Sede'},{key:'amount',label:'Importo',render:(v,r)=>r.measure==='missing'?'Da determinare':moneyCell(v)},{key:'measure',label:'Voce',render:v=>kpis.find(([key])=>key===v)?.[1] || 'Compenso da determinare'}]}/>{data.documents.length>30 && <div className="button-group"><Button variant="secondary" disabled={!sourcePage} onClick={()=>setSourcePage(sourcePage-1)}>Precedenti</Button><span>Pagina {sourcePage+1} di {Math.ceil(data.documents.length/30)}</span><Button variant="secondary" disabled={(sourcePage+1)*30>=data.documents.length} onClick={()=>setSourcePage(sourcePage+1)}>Successive</Button></div>}</>}
+  </>}</div></section>
 }
 
 function PatientDesk({center,boot,operations,feedback}: Props) {
@@ -67,7 +85,7 @@ function PatientDesk({center,boot,operations,feedback}: Props) {
       .catch(cause=>{if(live)setError(failure(cause))}),180)
     return ()=>{live=false;clearTimeout(timer)}
   },[center,query])
-  return <section className="panel finance-panel"><h2>Incassi e crediti</h2><SearchableSelect label="Paziente" value={patient} onChange={setPatient} onQueryChange={setQuery} options={options.map(p=>({value:p.name,label:demoText(p.patient_name)}))}/><FormError error={error}/>{patient && <PatientBilling key={patient} patient={patient} center={center} canWrite={boot.can_write} feedback={feedback}/>}</section>
+  return <section className="panel panel-body finance-panel"><h2>Incassi e crediti</h2><SearchableSelect label="Paziente" value={patient} onChange={setPatient} onQueryChange={setQuery} options={options.map(p=>({value:p.name,label:demoText(p.patient_name)}))}/><FormError error={error}/>{patient && <PatientBilling key={patient} patient={patient} center={center} canWrite={boot.can_write} feedback={feedback}/>}</section>
 }
 
 function IssuedInvoices({boot,center,feedback}: Omit<Props,'operations'>) {
@@ -87,20 +105,29 @@ function IssuedInvoices({boot,center,feedback}: Omit<Props,'operations'>) {
 }
 
 export function FinanceView(props: Props) {
-  const {boot,center,feedback}=props
+  const {center,feedback}=props
+  const [updated,setUpdated]=useState<ExpenseCategory[]|null>(null)
+  useEffect(()=>setUpdated(null),[center,props.boot.expense_categories])
+  const boot=updated ? {...props.boot,expense_categories:updated} : props.boot
   const allowedTabs = boot.can_write ? tabs : tabs.filter(t=>['Fatture emesse','Fatture ricevute','Fornitori'].includes(t))
   const [tab,setTab]=useState<Tab>(allowedTabs[0])
   const [supplier,setSupplier]=useState('')
   const [professional,setProfessional]=useState('')
-  return <><Heading title="Finanza" subtitle="Contabilità e amministrazione del centro"/><div className="finance-status"><span>Ambiente di test · Documenti di prova</span></div>
-    <nav className="tab-nav" role="tablist" aria-label="Aree finanza">{allowedTabs.map(t=><button type="button" role="tab" aria-selected={tab===t} key={t} onClick={()=>setTab(t)}>{t}</button>)}</nav>
+  function switchTab(event:KeyboardEvent<HTMLButtonElement>,i:number) {
+    const n=allowedTabs.length
+    const target=({ArrowRight:(i+1)%n, ArrowLeft:(i+n-1)%n, Home:0, End:n-1} as Record<string,number>)[event.key]
+    if(target===undefined) return
+    event.preventDefault();setTab(allowedTabs[target]);event.currentTarget.parentElement?.querySelectorAll('button')[target]?.focus()
+  }
+  return <div className="finance-workspace"><Heading title="Finanza" subtitle="Incassi, fatture e andamento economico del centro"/><div className="finance-status"><span>Ambiente di test · Documenti di prova</span></div>
+    <nav className="tab-nav finance-tabs" role="tablist" aria-label="Aree finanza">{allowedTabs.map((t,i)=><button type="button" id={'finance-tab-'+i} aria-controls="finance-content" tabIndex={t===tab?0:-1} onKeyDown={e=>switchTab(e,i)} role="tab" aria-selected={tab===t} key={t} onClick={()=>setTab(t)}>{t}</button>)}</nav><div id="finance-content" role="tabpanel" aria-labelledby={'finance-tab-'+allowedTabs.indexOf(tab)}>
     {(tab==='Panoramica economica'||tab==='Report economici') && <EconomicOverview center={center} boot={boot} detailed={tab==='Report economici'}/>}
     {tab==='Report economici' && <FinanceQueue center={center} boot={boot} feedback={feedback}/>}
     {tab==='Incassi e crediti' && <PatientDesk {...props}/>}
     {tab==='Fatture emesse' && <IssuedInvoices {...props}/>}
     {tab==='Fatture ricevute' && <SupplierIntake center={center} boot={boot} feedback={feedback}/>}
-    {tab==='Compensi professionisti' && <section className="panel finance-panel"><h2>Compensi professionisti</h2><SearchableSelect label="Professionista" value={professional} onChange={setProfessional} options={boot.practitioners.map(p=>({value:p.name,label:demoText(p.practitioner_name)}))}/>{professional && <CompensationPanel key={professional} center={center} practitioner={professional} boot={boot} feedback={feedback}/>}</section>}
-    {tab==='Fornitori' && <section className="panel finance-panel"><h2>Fornitori</h2><Field label="Cerca un fornitore"><input value={supplier} onChange={e=>setSupplier(e.target.value)}/></Field><DataTable rows={boot.suppliers.filter(r=>String(r.supplier_name||r.name).toLowerCase().includes(supplier.toLowerCase()))} columns={[{key:'supplier_name',label:'Fornitore'},{key:'tax_id',label:'Identificativo fiscale'}]}/></section>}
-    {tab==='Configurazione' && <>{boot.is_manager && <PaymentConfiguration feedback={feedback}/>}<ExpenseConfiguration center={center} boot={boot} feedback={feedback}/><InvoiceSettings center={center} canWrite={boot.is_manager} feedback={feedback}/></>}
-  </>
+    {tab==='Compensi professionisti' && <section className="panel panel-body finance-panel"><h2>Compensi professionisti</h2><SearchableSelect label="Professionista" value={professional} onChange={setProfessional} options={boot.practitioners.map(p=>({value:p.name,label:demoText(p.practitioner_name)}))}/>{professional && <CompensationPanel key={professional} center={center} practitioner={professional} boot={boot} feedback={feedback}/>}</section>}
+    {tab==='Fornitori' && <section className="panel panel-body finance-panel"><h2>Fornitori</h2><Field label="Cerca un fornitore"><input value={supplier} onChange={e=>setSupplier(e.target.value)}/></Field><DataTable rows={boot.suppliers.filter(r=>String(r.supplier_name||r.name).toLowerCase().includes(supplier.toLowerCase()))} columns={[{key:'supplier_name',label:'Fornitore'},{key:'tax_id',label:'Identificativo fiscale'}]}/></section>}
+    {tab==='Configurazione' && <>{boot.is_manager && <PaymentConfiguration feedback={feedback}/>}<ExpenseConfiguration center={center} boot={boot} feedback={feedback} onSaved={setUpdated}/><InvoiceSettings center={center} canWrite={boot.is_manager} feedback={feedback}/></>}
+  </div></div>
 }

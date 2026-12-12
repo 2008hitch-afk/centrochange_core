@@ -32,10 +32,10 @@ const labels: Record<string, string> = {
   ADMIN_EXCEPTION_REFRESHED: 'Condizione amministrativa aggiornata', ADMIN_EXCEPTION_AUTO_CLOSED: 'Condizione amministrativa chiusa automaticamente',
   PROFESSIONAL_EXPECTATION_OVERRIDDEN: 'Compenso professionista rettificato', PROFESSIONAL_INVOICE_COMPARED: 'Fattura professionista confrontata',
   PROFESSIONAL_SUPPLIER_MAPPED: 'Fornitore professionista collegato', PROFESSIONAL_UNPAID_THRESHOLD_CONFIGURED: 'Soglia insoluti professionista configurata',
-  PATIENT_CUSTOMER_MAPPED: 'Cliente paziente collegato', CENTER_BANK_CONFIGURED: 'Conto bancario del centro configurato',
+  PATIENT_CUSTOMER_MAPPED: 'Intestatario fiscale collegato', CENTER_BANK_CONFIGURED: 'Conto bancario del centro configurato',
   ACCOUNTING_CENTER_MAPPED: 'Centro contabile collegato', INCOMING_SUPPLIER_MAPPED: 'Fornitore fattura in ingresso collegato',
   INCOMING_XML_RETAINED: 'XML fattura in ingresso conservato', FINANCIAL_DOCUMENT_ATTACHED: 'Documento finanziario allegato',
-  FISCAL_PAYLOAD_PREPARED: 'Dati fiscali preparati', ECONOMIC_SOURCE_CAPTURED: 'Fonte economica registrata',
+  FISCAL_PAYLOAD_PREPARED: 'Dati fiscali preparati', ECONOMIC_SOURCE_CAPTURED: 'Prestazione registrata',
   CREDIT_DRAFTED: 'Nota di credito preparata', SUPPLIER_PAYMENT_POSTED: 'Pagamento fornitore registrato',
   SDI_SIMULATED_QUEUED: 'Invio SdI simulato accodato', SDI_SIMULATED_RESULT: 'Esito SdI simulato registrato',
   SDI_SIMULATED_INBOUND_RETAINED: 'Risposta SdI simulata conservata',
@@ -56,6 +56,24 @@ const reasonName = (row: Row) => {
   if (String(row.actor) === 'cc-automation-service@example.invalid') return systemReasons[raw] ?? raw
   return raw
 }
+const referenceKinds: Record<string, string> = {
+  'Patient Appointment': 'Seduta', 'CC Center Membership': 'Accesso alla sede',
+  'CC Economic Source': 'Prestazione', 'CC Operational Receipt': 'Incasso',
+  'CC Center Service': 'Servizio della sede', 'Healthcare Practitioner': 'Professionista',
+  'Patient': 'Paziente', 'CC Administrative Exception': 'Segnalazione amministrativa',
+  'CC Protected Note': 'Nota', 'CC Patient Assignment': 'Assegnazione paziente',
+  'Sales Invoice': 'Fattura', 'Purchase Invoice': 'Fattura ricevuta', 'Payment Entry': 'Pagamento'
+}
+const referenceLabel = (row: Row) => {
+  const name = String(row.reference_name || '')
+  const kind = String(row.reference_doctype || '')
+  if (['Sales Invoice', 'Purchase Invoice', 'Payment Entry'].includes(kind)) return name || '—'
+  if (row.event_type === 'CENTER_MEMBERSHIP') return 'Accesso alla sede'
+  if (!name || /^SYNTHETIC[-_ ]|^CC-HTTP-|^[a-z0-9]{10}$|^[a-f0-9]{24,}$/i.test(name))
+    return referenceKinds[kind] || 'Scheda collegata'
+  return name
+}
+const authorLabel = (value: unknown) => value === 'Administrator' ? 'Amministratore' : auditActorName(value)
 const eventStamp = (value: unknown) => {
   const raw = String(value ?? '')
   return raw ? `${displayDate(raw)}${raw.length >= 16 ? ' · ' + raw.slice(11, 16) : ''}` : 'Data non disponibile'
@@ -179,7 +197,10 @@ const fieldLabels: Record<string, string> = {
   end_time: 'Ora fine',
   from_time: 'Ora inizio',
   to_time: 'Ora fine',
-  docstatus: 'Stato del documento'
+  docstatus: 'Stato del documento',
+  amount_cents: 'Importo in centesimi', active: 'Attivo', enabled: 'Abilitato',
+  payment_method: 'Metodo di pagamento', owner: 'Autore', name: 'Riferimento',
+  from_state: 'Stato precedente', to_state: 'Nuovo stato', note_type: 'Tipo di nota'
 }
 const label = (key: string, event: string) => {
   const lower = key.toLowerCase()
@@ -200,7 +221,7 @@ const textValue = (key: string, value: unknown, event: string, present: boolean)
   if (event === 'CENTER_MEMBERSHIP' && key.toLowerCase() === 'active' && [0, 1, '0', '1', true, false].includes(value as never))
     return Number(value) === 1 ? 'Attivo' : 'Disattivo'
   if (typeof value === 'boolean') return value ? 'Sì' : 'No'
-  if (typeof value === 'object') return JSON.stringify(value)
+  if (typeof value === 'object') return 'Dati registrati: vedi dettagli tecnici'
   const text = String(value)
   if (key.includes('time') && /^\d\d:\d\d:\d\d$/.test(text)) return text.slice(0, 5)
   if (key.includes('date') && /^\d{4}-\d\d-\d\d/.test(text)) return displayDate(text)
@@ -247,14 +268,14 @@ export function AuditLog({ feedback }: { feedback: Feedback }) {
       </header>
       <div className="detail-section">
         <div className="detail-summary">
-          <p>{eventStamp(selected.event_time)} · {auditActorName(selected.actor)}</p>
-          <p>Riferimento: {String(selected.reference_name ?? '—')}</p>
+          <p>{eventStamp(selected.event_time)} · {authorLabel(selected.actor)}</p>
+          <p>Riferimento: {referenceLabel(selected)}</p>
         </div>
         <h3>Motivo</h3>
         <p>{reasonName(selected)}</p>
         <details>
           <summary>Dettagli tecnici</summary>
-          <p>Tipo evento: {String(selected.event_type ?? '—')}</p>
+          <p>Tipo evento: {String(selected.event_type ?? '—')}</p><p>Riferimento originale: {String(selected.reference_name ?? '—')}</p>
           <p>Autore originale: {String(selected.actor ?? '—')}</p>
           <p>Tipo riferimento: {String(selected.reference_doctype ?? '—')}</p>
         </details>
@@ -275,15 +296,15 @@ export function AuditLog({ feedback }: { feedback: Feedback }) {
         ) : (
           <p>Dettaglio della modifica non disponibile in forma comparabile.</p>
         )}
-        <p className="scope-note">Il registro conserva l'evento originale; questa vista mostra solo la differenza leggibile.</p>
+        <p className="scope-note">L’evento originale resta nel registro.</p>
       </div>
     </section>
   }
 
   return <><Heading eyebrow="AMMINISTRAZIONE" title="Registro modifiche" subtitle="Consulta le modifiche registrate, chi le ha effettuate e il relativo motivo." />
-    <section className="panel"><div className="panel-toolbar audit-filters"><div className="panel-title"><h2>Eventi</h2><p>Filtra per periodo o riferimento. L'ora mostrata è quella registrata dal sito.</p></div><div className="toolbar-right"><Field label="Dal"><DateInput value={start} onChange={value => { setStart(value); setOffset(0) }} required /></Field><Field label="Al"><DateInput value={end} onChange={value => { setEnd(value); setOffset(0) }} required /></Field></div></div>
+    <section className="panel"><div className="panel-toolbar audit-filters"><div className="panel-title"><h2>Eventi</h2><p>Filtra per periodo o riferimento. Gli orari sono quelli registrati dalla sede.</p></div><div className="toolbar-right"><Field label="Dal"><DateInput value={start} onChange={value => { setStart(value); setOffset(0) }} required /></Field><Field label="Al"><DateInput value={end} onChange={value => { setEnd(value); setOffset(0) }} required /></Field></div></div>
       <form className="audit-search" onSubmit={e => { e.preventDefault(); setQuery(reference); setOffset(0) }}><Field label="Riferimento documento"><input value={reference} onChange={e => setReference(e.target.value)} maxLength={140} placeholder="Codice o parte del codice" /></Field><Button type="submit" variant="secondary">Cerca</Button></form>
-      {error && <p className="inline-error" role="alert">{error}</p>}{loading ? <p className="panel-loading" role="status">Caricamento eventi…</p> : <DataTable rows={rows} columns={[{ key: 'event_type', label: 'Evento', render: value => eventName(value) }, { key: 'event_time', label: 'Quando', render: eventStamp }, { key: 'actor', label: 'Autore', render: auditActorName }, { key: 'reference_name', label: 'Riferimento' }, { key: 'reason', label: 'Motivo', render: (_value, row) => reasonName(row) }]} onRow={setSelected} />}
+      {error && <p className="inline-error" role="alert">{error}</p>}{!error && (loading ? <p className="panel-loading" role="status">Caricamento eventi…</p> : <DataTable rows={rows} columns={[{ key: 'event_type', label: 'Evento', render: value => eventName(value) }, { key: 'event_time', label: 'Quando', render: eventStamp }, { key: 'actor', label: 'Autore', render: authorLabel }, { key: 'reference_name', label: 'Riferimento', render: (_value, row) => referenceLabel(row) }, { key: 'reason', label: 'Motivo', render: (_value, row) => reasonName(row) }]} onRow={setSelected} />)}
       <div className="audit-pager"><Button variant="secondary" disabled={offset === 0} onClick={() => setOffset(value => Math.max(0, value - 100))}>Precedenti</Button><span>Pagina {Math.floor(offset / 100) + 1}</span><Button variant="secondary" disabled={!hasMore} onClick={() => setOffset(value => value + 100)}>Successivi</Button></div>
     </section></>
 }
