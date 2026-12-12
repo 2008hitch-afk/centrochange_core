@@ -2141,25 +2141,28 @@ test('AUDIT-05 UAT: Report distingue annullata Non dovuto da svolta Saldata', as
 })
 
 test('AUDIT-05 UAT: Metriche ribbon Agenda coerenti con filtro professionisti e stati temporali', async ({ page }) => {
-  await page.clock.setFixedTime(new Date(`${today}T12:00:00+02:00`))
-  const p1 = { name: 'PR-001', practitioner_name: 'Dott.ssa Rossi' }
-  const p2 = { name: 'PR-002', practitioner_name: 'Dott. Bianchi' }
-  const tomorrowDate = new Date(Date.now() + 86400000).toISOString().slice(0, 10)
+  // Wednesday and Thursday stay inside the same week, regardless of the CI date.
+  const day = '2026-11-04'
+  await page.clock.setFixedTime(new Date(day+'T12:00:00+01:00'))
+  const p1 = { name:'PR-001', practitioner_name:'Dott.ssa Rossi', centers:[boot.center] }
+  const p2 = { name:'PR-002', practitioner_name:'Dott. Bianchi', centers:[boot.center] }
+  const session = { ...appointment, appointment_date:day, practitioner:p1.name, practitioner_name:p1.practitioner_name }
+  const second = { ...session, practitioner:p2.name, practitioner_name:p2.practitioner_name }
   const appointments = [
-    // 2 appointments for PR-001: 1 performed, 1 cancelled
-    { name: 'APP-1', practitioner: 'PR-001', appointment_date: today, appointment_time: '09:00:00', duration: 60, cc_performed: 1, status: 'Closed' },
-    { name: 'APP-2', practitioner: 'PR-001', appointment_date: today, appointment_time: '10:00:00', duration: 60, cc_performed: 0, status: 'Cancelled' },
-    // 2 appointments for PR-002: 1 future (scheduled tomorrow), 1 past to_close (08:00 today)
-    { name: 'APP-3', practitioner: 'PR-002', appointment_date: tomorrowDate, appointment_time: '15:00:00', duration: 60, cc_performed: 0, status: 'Scheduled' },
-    { name: 'APP-4', practitioner: 'PR-002', appointment_date: today, appointment_time: '08:00:00', duration: 60, cc_performed: 0, status: 'Scheduled' },
+    { ...session, name:'APP-1', appointment_time:'09:00:00', cc_performed:1, status:'Closed' },
+    { ...session, name:'APP-2', appointment_time:'10:00:00', cc_performed:0, status:'Cancelled' },
+    { ...second, name:'APP-3', appointment_date:'2026-11-05', appointment_time:'15:00:00' },
+    { ...second, name:'APP-4', appointment_time:'08:00:00' }
   ]
-  await mockApi(page, [], false, {}, { practitioners: [p1, p2] })
-  await page.route('**/api/method/centrochange_core.operations.workspace.agenda*', route => {
-    return route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ message: { appointments, truncated: false } })
-    })
+  await mockApi(page, [], false, {}, { practitioners:[p1,p2] })
+  await page.route('**/api/method/centrochange_core.operations.workspace.agenda?*', route => {
+    const params = new URL(route.request().url()).searchParams
+    const names = params.get('practitioner')?.split(',') || []
+    const visible = appointments.filter(row =>
+      (params.get('center') === '*' || params.get('center') === row.cc_center) &&
+      row.appointment_date >= params.get('start')! && row.appointment_date <= params.get('end')! &&
+      (!names.length || !names[0] || names.includes(row.practitioner)))
+    return route.fulfill({ json:{message:{appointments:visible, practitioners:[p1,p2], total:visible.length,truncated:false}} })
   })
 
   await page.goto('./#Agenda')

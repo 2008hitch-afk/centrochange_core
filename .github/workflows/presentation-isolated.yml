@@ -71,9 +71,10 @@ jobs:
 
   presentation-clone:
     permissions:
+      actions: read
       contents: read
       packages: write
-    needs: [dataset-offline, frontend-synthetic]
+    needs: dataset-offline
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
@@ -139,6 +140,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          # The clone runs in parallel with the synthetic browser suite. The optional
+          # registry retention still requires both jobs to have passed on this attempt.
+          frontend=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" \
+            --jq '[.jobs[] | select(.name=="frontend-synthetic") | .conclusion] == ["success"]')
+          test "$frontend" = true || { echo "Frontend suite not verified on this attempt"; exit 1; }
           package=centrochange-core-uat
           api="users/$GITHUB_REPOSITORY_OWNER/packages/container/$package"
           # First-push visibility is not an assurance for a linked public repository.

@@ -33,6 +33,7 @@ def switch_backend(image):
     clone.run_cmd(["docker", "run", "-d", "--name", clone.BACKEND_CONTAINER, "--network", clone.NET_NAME,
                    "-v", f"{clone.SITES_VOLUME}:/home/frappe/frappe-bench/sites",
                    image, "sleep", "7200"])
+    clone.wait_for_backend_entrypoint()
     bench("clear-cache")
 
 
