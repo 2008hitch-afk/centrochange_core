@@ -3,7 +3,7 @@
   "sop_version": "1.1",
   "project_id": "CENTROCHANGE-HC-0005",
   "handoff_ref": "github:2008hitch-afk/hitch-client-discovery/clients/HC-0005/CLIENT-CONTEXT-MANIFEST.yaml",
-  "notice": "Il mandato operativo corrente è #211. I tracker #156 e #201 conservano i perimetri precedenti e le relative verifiche aperte.",
+  "notice": "La consegna tecnica #211 è installata e verificata in UAT. L’Owner conserva il walkthrough finale e deve confermare la durata del servizio da 39 € e i dati e l’attivazione della seconda sede. #156 e #201 conservano i perimetri precedenti.",
   "goals": [
     {
       "id": "AUDIT-11",
@@ -101,7 +101,7 @@
       "title": "Pazienti, servizi, sedi e agenda unica",
       "outcome": "Il centro configura sedi e servizi, assegna pazienti e prenota in sicurezza nelle due sedi; il Guest prenota soltanto il colloquio gratuito.",
       "type": "FEATURE",
-      "status": "ACTIVE",
+      "status": "BLOCKED",
       "issue_ref": "github:2008hitch-afk/centrochange_core/issues/211",
       "authorization_ref": "github:2008hitch-afk/centrochange_core/issues/211",
       "dependencies": [],
@@ -109,47 +109,85 @@
         {
           "id": "PATIENTS",
           "description": "Accessi e assegnazioni senza effetti retroattivi",
-          "status": "PENDING"
+          "status": "PASS",
+          "evidence": "docs/qa/FUNCTIONAL-COVERAGE-DETAIL.csv",
+          "reference": "https://github.com/2008hitch-afk/centrochange_core/actions/runs/48952984015/job/150564443420"
         },
         {
           "id": "CATALOG",
           "description": "Catalogo nativo, visibilità, colori e snapshot",
-          "status": "PENDING"
+          "status": "PASS",
+          "evidence": "docs/qa/FUNCTIONAL-COVERAGE-DETAIL.csv",
+          "reference": "https://github.com/2008hitch-afk/centrochange_core/actions/runs/48952984015/job/150564443420"
         },
         {
           "id": "PUBLIC",
           "description": "Solo incontro gratuito, indirizzo facoltativo e genere assente",
-          "status": "PENDING"
+          "status": "PASS",
+          "evidence": "docs/qa/FUNCTIONAL-COVERAGE-DETAIL.csv",
+          "reference": "https://github.com/2008hitch-afk/centrochange_core/actions/runs/48952988332"
         },
         {
           "id": "CENTERS",
           "description": "Sedi, orari e sede di riferimento con storico",
-          "status": "PENDING"
+          "status": "PASS",
+          "evidence": "docs/qa/FUNCTIONAL-COVERAGE-DETAIL.csv",
+          "reference": "https://github.com/2008hitch-afk/centrochange_core/actions/runs/48952984015/job/150564443420"
         },
         {
           "id": "AGENDA",
           "description": "Permessi, filtri, collisioni, più e weekend",
-          "status": "PENDING"
+          "status": "PASS",
+          "evidence": "docs/qa/FUNCTIONAL-COVERAGE-DETAIL.csv",
+          "reference": "https://github.com/2008hitch-afk/centrochange_core/actions/runs/48952984015/job/150564443420"
         },
         {
           "id": "REGRESSION",
           "description": "Browser e Frappe sintetico, incassi pacchetti fatture e note",
-          "status": "PENDING"
+          "status": "PASS",
+          "evidence": "docs/qa/FUNCTIONAL-COVERAGE-DETAIL.csv",
+          "reference": "https://github.com/2008hitch-afk/centrochange_core/actions/runs/48952984015/job/150564443420"
         },
         {
           "id": "RELEASE",
           "description": "Review, CI, checkpoint e smoke UAT",
-          "status": "PENDING"
+          "status": "PASS",
+          "evidence": "docs/RUNTIME-BASELINE.md",
+          "reference": "https://github.com/2008hitch-afk/centrochange_core/issues/211#issuecomment-7648954968"
         }
       ],
-      "tests": [],
+      "tests": [
+        {
+          "name": "Frappe/ERPNext e Chromium isolati",
+          "status": "PASS",
+          "evidence": "docs/qa/FUNCTIONAL-COVERAGE-DETAIL.csv",
+          "reference": "https://github.com/2008hitch-afk/centrochange_core/actions/runs/48952984015/job/150564443420"
+        },
+        {
+          "name": "Quattro scenari Guest",
+          "status": "PASS",
+          "evidence": "docs/qa/FUNCTIONAL-COVERAGE-DETAIL.csv",
+          "reference": "https://github.com/2008hitch-afk/centrochange_core/actions/runs/48952988332"
+        },
+        {
+          "name": "Checkpoint, rollback e smoke HTTPS UAT",
+          "status": "PASS",
+          "evidence": "docs/RUNTIME-BASELINE.md",
+          "reference": "https://github.com/2008hitch-afk/centrochange_core/issues/211#issuecomment-7648954968"
+        }
+      ],
       "skill_runs": {},
       "review": {
-        "status": "PENDING"
+        "status": "PASS",
+        "reviewer": "/root/review_indipendente",
+        "evidence": "docs/STATUS.md",
+        "reference": "https://github.com/2008hitch-afk/centrochange_core/pull/212#issuecomment-7648371397"
       },
-      "result_report": "",
-      "commit_sha": "",
-      "risk_flags": [],
+      "result_report": "docs/STATUS.md",
+      "commit_sha": "2610daa777817490e57059c78a0b8f7955690c9e",
+      "risk_flags": [
+        "COLLAUDO_OWNER_RESIDUO"
+      ],
       "approvals": {},
       "implementer": "Codex orchestratore con agenti modello, backend e Premium",
       "ui_impact": "YES",
@@ -164,7 +202,7 @@
         "PUBLIC_FIRST_MEETING"
       ],
       "uat_results": [],
-      "uat_report": "",
+      "uat_report": "docs/RUNTIME-BASELINE.md",
       "owner_ui_acceptance": []
     }
   ]
