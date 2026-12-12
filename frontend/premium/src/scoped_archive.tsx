@@ -224,7 +224,8 @@ export function ScopedArchive({ boot, financeBoot, center }: { boot: Boot | null
   }, [kind, center])
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || preview) return
+      if (event.key !== 'Escape' || event.defaultPrevented || preview ||
+          (event.target instanceof Element && event.target.closest('[aria-modal="true"]'))) return
       if (confirm) { setConfirm(false); return }
       if (draft) { setDraft(null); return }
       if (selected) closeDetail()

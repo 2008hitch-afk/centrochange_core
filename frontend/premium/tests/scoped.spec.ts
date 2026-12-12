@@ -730,3 +730,19 @@ test('Professionista: rigenera il link e distingue email di accesso e contatto',
   await expect(page.getByText('contatto@example.invalid')).toBeVisible()
   await expect(page.getByLabel('Link personale di primo accesso')).toHaveCount(0)
 })
+
+test('Escape chiude il menu attivo e mantiene aperta la fattura', async ({page}, testInfo) => {
+  await mock(page, [])
+  await openArchives(page)
+  await page.getByRole('navigation', {name:'Tipi di archivio'}).getByRole('button', {name:'Fatture pazienti'}).click()
+  await page.locator('.archive-panel tbody tr').first().click()
+  const detail = page.locator('.archive-detail-page')
+  await expect(detail).toBeVisible()
+  const phone = testInfo.project.name === 'mobile'
+  const trigger = page.getByRole('button', {name: phone ? 'Apri menu' : 'Menu utente', exact:true})
+  await trigger.click()
+  if (!phone) await page.locator('.user-menu-panel').getByRole('button', {name:'Esci'}).focus()
+  await page.keyboard.press('Escape')
+  await expect(trigger).toBeFocused()
+  await expect(detail).toBeVisible()
+})
