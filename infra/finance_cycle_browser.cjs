@@ -20,8 +20,17 @@ async function select(page, field, value, label) {
   await selected.click()
 }
 
+async function openStatement(panel, summary, name) {
+  const index = summary.statements.findIndex(statement => statement.name === name)
+  assert.ok(index >= 0, 'Published statement unavailable in the scoped list')
+  const buttons = panel.getByRole('button',{name:'Apri prospetto'})
+  await buttons.nth(summary.statements.length-1).waitFor()
+  await buttons.nth(index).click()
+}
+
 async function checkFinance(browser, fixture, {contextFor,login,artifacts}) {
   const f=fixture.finance
+  let statementName
   for(const width of [390,1440]){
     const context=await contextFor(browser,width)
     try{
@@ -61,9 +70,12 @@ async function checkFinance(browser, fixture, {contextFor,login,artifacts}) {
         const dialog=page.getByRole('dialog',{name:'Autorizza compensi'})
         await dialog.getByLabel('Motivazione della decisione').fill('Liquidazione sintetica browser')
         const decision=page.waitForResponse(r=>r.url().endsWith('finance.compensation.decide'))
+        const refreshed=page.waitForResponse(r=>r.url().includes('finance.compensation.summary') && r.ok())
         await dialog.getByRole('button',{name:'Conferma autorizzazione'}).click()
-        assert.equal((await decision).status(),200)
-        await panel.getByRole('button',{name:'Apri prospetto'}).first().click()
+        const decisionResponse=await decision
+        assert.equal(decisionResponse.status(),200)
+        statementName=(await decisionResponse.json()).message.name
+        await openStatement(panel,(await (await refreshed).json()).message,statementName)
         const details=page.getByRole('dialog',{name:'Prospetto compensi'})
         const published=page.waitForResponse(r=>r.url().endsWith('finance.compensation.publish'))
         await details.getByRole('button',{name:'Pubblica per il professionista'}).click()
@@ -76,10 +88,11 @@ async function checkFinance(browser, fixture, {contextFor,login,artifacts}) {
   try {
     const page=await personal.newPage()
     await login(page,fixture.users.professional)
+    const own=page.waitForResponse(r=>r.url().includes('finance.compensation.summary') && r.ok())
     await open(page,f.center,'I miei compensi')
     const panel=page.getByRole('region',{name:'Compensi professionisti'})
     await panel.getByRole('heading',{name:'I miei compensi'}).waitFor()
-    await panel.getByRole('button',{name:'Apri prospetto'}).first().click()
+    await openStatement(panel,(await (await own).json()).message,statementName)
     const detail=page.getByRole('dialog',{name:'Prospetto compensi'})
     await detail.getByText(/Pubblicato nell’area personale/).waitFor()
     assert.equal(await panel.getByRole('button',{name:'Nuova condizione'}).count(),0)

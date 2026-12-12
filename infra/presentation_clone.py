@@ -66,7 +66,8 @@ def container_python(script):
 def browser_fixture(phase):
     # The prepare output carries generated synthetic credentials. Avoid run_cmd's error logging.
     source = Path(__file__).with_name("client_adjustments_browser_fixture.py").read_text()
-    result = subprocess.run(["docker", "exec", "-i", "-w", "/home/frappe/frappe-bench",
+    # Frappe's native logger and print templates resolve ../logs from the sites directory.
+    result = subprocess.run(["docker", "exec", "-i", "-w", "/home/frappe/frappe-bench/sites",
                              clone.BACKEND_CONTAINER, "/home/frappe/frappe-bench/env/bin/python", "-"],
                             input=f"BROWSER_PHASE = {phase!r}\n" + source, text=True, capture_output=True)
     if result.returncode:

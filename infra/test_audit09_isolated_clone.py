@@ -796,7 +796,10 @@ try:
         assert len(prev['html']) > 0, "Document preview HTML must not be empty"
         assert prev['format'] == 'Centro Change'
         assert '<html lang="it">' in prev['html']
-        assert 'Data' in prev['html'] and 'Confermato' in prev['html']
+        if printable == 'Sales Invoice':
+            assert all(value in prev['html'] for value in (native.name, 'documento di test', 'Intestatario', 'Prestazione', 'Totale', 'Residuo'))
+        else:
+            assert 'Data' in prev['html'] and 'Confermato' in prev['html']
         assert 'cc_center' not in prev['html'] and 'request_key' not in prev['html']
 
     # A cancelled synthetic pagination record remains readable but cannot print.
