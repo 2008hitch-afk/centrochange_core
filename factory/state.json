@@ -210,7 +210,7 @@
       "title": "Ciclo economico interno",
       "outcome": "Sedute, incassi, fatture attive, prospetti e fatture passive riconciliabili in ERPNext.",
       "type": "FEATURE",
-      "status": "ACTIVE",
+      "status": "BLOCKED",
       "issue_ref": "github:2008hitch-afk/centrochange_core/issues/215",
       "authorization_ref": "github:2008hitch-afk/centrochange_core/issues/215",
       "dependencies": [],
@@ -218,37 +218,53 @@
         {
           "id": "AR",
           "description": "Una fattura da 166 EUR, pagamenti, credito e concorrenza",
-          "status": "PENDING"
+          "status": "PASS",
+          "evidence": "docs/qa/FUNCTIONAL-COVERAGE-DETAIL.csv",
+          "reference": "https://github.com/2008hitch-afk/centrochange_core/actions/runs/48984477751/job/150664757482"
         },
         {
           "id": "AP",
           "description": "Documento unico con originali privati e approvazione nativa",
-          "status": "PENDING"
+          "status": "PASS",
+          "evidence": "docs/qa/FUNCTIONAL-COVERAGE-DETAIL.csv",
+          "reference": "https://github.com/2008hitch-afk/centrochange_core/actions/runs/48984477751/job/150664757482"
         },
         {
           "id": "FEES",
           "description": "Maturato, autorizzato, rinvio e fattura ricevuta",
-          "status": "PENDING"
+          "status": "PASS",
+          "evidence": "docs/qa/FUNCTIONAL-COVERAGE-DETAIL.csv",
+          "reference": "https://github.com/2008hitch-afk/centrochange_core/actions/runs/48984477751/job/150664757482"
         },
         {
           "id": "DASHBOARD",
           "description": "Quadratura su sede e periodo senza doppio conteggio",
-          "status": "PENDING"
+          "status": "PASS",
+          "evidence": "docs/qa/FUNCTIONAL-COVERAGE-DETAIL.csv",
+          "reference": "https://github.com/2008hitch-afk/centrochange_core/actions/runs/48984477751/job/150664757482"
         },
         {
           "id": "RELEASE",
           "description": "Prove integrate, review, rollback e smoke UAT",
-          "status": "PENDING"
+          "status": "PASS",
+          "evidence": "docs/RUNTIME-BASELINE.md",
+          "reference": "https://github.com/2008hitch-afk/centrochange_core/issues/215"
         }
       ],
       "tests": [],
       "skill_runs": {},
       "review": {
-        "status": "PENDING"
+        "status": "PASS",
+        "reviewer": "/root/review_finance",
+        "evidence": "docs/STATUS.md",
+        "reference": "https://github.com/2008hitch-afk/centrochange_core/pull/216#issuecomment-7653129614"
       },
       "result_report": "docs/STATUS.md",
-      "commit_sha": "",
-      "risk_flags": [],
+      "commit_sha": "27552a4696d85e87f49df5b8e730867f987a9071",
+      "risk_flags": [
+        "COLLAUDO_OWNER_RESIDUO",
+        "PROFILO_FISCALE_UAT_DA_CONFIGURARE"
+      ],
       "approvals": {},
       "implementer": "Codex orchestratore e agenti attiva_finance, passiva_finance, compensi_finance",
       "ui_impact": "YES",
@@ -262,7 +278,7 @@
         "INCOMING_INVOICES"
       ],
       "uat_results": [],
-      "uat_report": "",
+      "uat_report": "docs/RUNTIME-BASELINE.md",
       "owner_ui_acceptance": []
     }
   ]

@@ -4,6 +4,10 @@ La [matrice CSV](FUNCTIONAL-COVERAGE-DETAIL.csv) è il registro puntuale dei 110
 
 Il [mandato Finance #215](https://github.com/2008hitch-afk/centrochange_core/issues/215) sostituisce le precedenti regole su fatturazione, soglie compensi e banca. Gli ID Finance aggiornati riportano scenari nativi e gap residui. PEC, TS e SdI reali restano rinviati. La ricevuta del rilascio, il commit e gli screenshot definitivi sono collegati alla stessa Issue.
 
+Sulla sorgente `27552a4`, le prove contabili su Site sintetico hanno verificato l’incasso cumulativo da 166 €, anticipo, saldo, credito, concorrenza, storico compensi, isolamento personale, fatture ricevute e quadratura della dashboard. Chromium ha eseguito il ciclo con il server Frappe reale su desktop e mobile. [Suite nativa e rollback](https://github.com/2008hitch-afk/centrochange_core/actions/runs/48984477751/job/150664757482) · [Review tecnica indipendente](https://github.com/2008hitch-afk/centrochange_core/pull/216#issuecomment-7653129614) · [Schermate Finance](../evidence/finance-215).
+
+La #214 riguarda il modello di fattura definitivo. Le prove tecniche usano documenti di test. Le condizioni economiche effettive e il walkthrough con gli operatori rimangono nella [roadmap](../ROADMAP.md).
+
 ## Come leggere la matrice
 
 La colonna `Scope` riporta il perimetro autorizzato. `Stato` e `Owner` conservano gli esiti storici. Per i dodici requisiti multisede della Issue #211, `Stato_consolidamento` considera la candidata `2610daa`, integrata su main dalla PR #212 e installata in UAT. I requisiti estranei a #211 e #215 mantengono la valutazione del consolidamento #207. `Prova_puntuale` identifica revisione, ambiente e scenario. `Gap_da_verificare` descrive l’attività residua. Per le interfacce il contratto Factory richiede l’accettazione finale Owner prima dello stato VERIFIED. [PR #212](https://github.com/2008hitch-afk/centrochange_core/pull/212)
