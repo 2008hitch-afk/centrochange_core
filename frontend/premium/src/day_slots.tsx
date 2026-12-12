@@ -1,4 +1,5 @@
 import { cloneElement, createContext, isValidElement, useContext, type ReactNode } from 'react'
+import { Plus } from 'lucide-react'
 import { type AgendaSlot, time } from './api'
 
 function cellKey(resource: string, date: string, hour: number, minute: number) {
@@ -34,13 +35,11 @@ export function DaySlotCell({resource, value, children}: {resource?: string; val
   if (!starts?.length) return children
 
   const location = context.resourceLabels.get(resource)
-  const control = starts.length === 1
-    ? <button type="button" className="day-slot-control" aria-label={`Prenota alle ${time(starts[0].appointment_time)} · ${location}`}
-        onClick={() => context.openSlot(starts[0])}>+ {time(starts[0].appointment_time)}</button>
-    : <select className="day-slot-control" aria-label={`Orari prenotabili dalle ${time(starts[0].appointment_time)} · ${location}`} value=""
-        onChange={event => { const selected = starts.find(slot => slot.appointment_time === event.target.value); if (selected) context.openSlot(selected) }}>
-        <option value="" disabled>+ Orari</option>
-        {starts.map(slot => <option key={slot.appointment_time} value={slot.appointment_time}>{time(slot.appointment_time)}</option>)}
-      </select>
+  const control = <span className="day-slot-options">{starts.map(slot => {
+    const clock = time(slot.appointment_time)
+    return <button type="button" className="day-slot-control" key={clock}
+      aria-label={`Prenota alle ${clock} · ${location}`} title={`Prenota alle ${clock}`}
+      onClick={() => context.openSlot(slot)}><time>{clock}</time><Plus size={14} strokeWidth={2.25} aria-hidden="true" /></button>
+  })}</span>
   return cloneElement(children, {className:`${children.props.className || ''} day-available-slot`}, children.props.children, control)
 }

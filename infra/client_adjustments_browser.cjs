@@ -24,6 +24,26 @@ async function contextFor(browser, width) {
   return context
 }
 
+const verifiedFonts = new Set()
+async function verifyRenderedFont(page, selector) {
+  if (verifiedFonts.has(selector)) return
+  await page.locator(selector).first().waitFor()
+  await page.evaluate(() => document.fonts.ready.then(() => true))
+  const client = await page.context().newCDPSession(page)
+  try {
+    await client.send('DOM.enable')
+    await client.send('CSS.enable')
+    const {root} = await client.send('DOM.getDocument')
+    const {nodeId} = await client.send('DOM.querySelector', {nodeId: root.nodeId, selector})
+    const {fonts} = await client.send('CSS.getPlatformFontsForNode', {nodeId})
+    assert.ok(fonts.some(f => f.isCustomFont && f.glyphCount > 0 && /^Inter/.test(f.familyName)),
+      'Expected self-hosted Inter for visible text in ' + selector)
+    verifiedFonts.add(selector)
+  } finally {
+    await client.detach()
+  }
+}
+
 async function login(page, actor) {
   const role = stage
   const responses = {}
@@ -51,6 +71,7 @@ async function login(page, actor) {
     stage = role + ' form navigation'
     await page.goto(origin + '/login?redirect-to=/premium', {waitUntil:'domcontentloaded'})
     stage = role + ' native form'
+    await verifyRenderedFont(page, '.form-login button[type=submit]')
     await page.locator('#login_email').fill(actor.user)
     await page.locator('#login_password').fill(actor.password)
     stage = role + ' native submit'
@@ -65,6 +86,7 @@ async function login(page, actor) {
     assert.equal(identified, true)
     stage = role + ' agenda rendering'
     await page.getByRole('heading', { name: 'Agenda', exact: true }).waitFor()
+    await verifyRenderedFont(page, 'main h1')
   } catch (error) {
     // Whitelist structure and route names only. Never log a URL, response body, form or cookie.
     const dest = new URL(page.url())
@@ -250,6 +272,7 @@ async function guest(browser) {
   try {
     const page = await context.newPage()
     await page.goto(origin+'/primo-incontro')
+    await verifyRenderedFont(page, '.booking-public h1')
     await page.getByRole('radio',{name:/In sede/i}).check()
     await page.getByRole('button',{name:'Continua'}).click()
     await page.getByRole('radio',{name:/Marco/i}).check()

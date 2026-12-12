@@ -108,6 +108,10 @@ def bootstrap(center=None):
     expense_categories = catalog.categories(company, is_manager()) if company and allowed(write=True) else []
     customers=masters('Customer',['name','customer_name'])
     suppliers=masters('Supplier',['name','supplier_name','tax_id'])
+    from centrochange_core.finance.bridge import practitioner_supplier_names
+    linked_suppliers = practitioner_supplier_names(supplier.name for supplier in suppliers)
+    for supplier in suppliers:
+        supplier['is_practitioner'] = supplier.name in linked_suppliers
     items=_bounded('Item',{'disabled':0,'is_stock_item':0},['name','item_name','is_purchase_item','is_sales_item'])
     from centrochange_core.uat.display import finance_aliases
     visible_patients=[]

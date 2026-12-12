@@ -1,5 +1,9 @@
 # Centro Change — Stato operativo
 
+## Collaudo Owner della Premium
+
+Il collaudo diretto della [#220](https://github.com/2008hitch-afk/centrochange_core/issues/220) ha aperto la [#222](https://github.com/2008hitch-afk/centrochange_core/issues/222). Qui sono registrati i difetti riprodotti, le correzioni, la review indipendente e la ricevuta UAT. L’accettazione visiva spetta all’Owner.
+
 ## Ciclo economico
 
 La release italiana di riferimento `ff2b168` è stata collaudata sul Site UAT unico. La [scheda di rilascio qualità Premium #220](https://github.com/2008hitch-afk/centrochange_core/issues/220) registra la revisione installata, i test per ruolo e il confronto con questa baseline. La localizzazione Italia di ERPNext gestisce i documenti in euro. La configurazione della società sintetica comprende identificativi fiscali, indirizzo, regime, modello imposte e metodo Contanti. Nel profilo di collaudo la lingua è italiana. [Identità e rollback](RUNTIME-BASELINE.md) · [Correzione alla stampa](https://github.com/2008hitch-afk/centrochange_core/pull/218).

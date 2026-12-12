@@ -322,7 +322,7 @@ test('AUDIT-04 UX-04-08: eventi della seduta nel medesimo drawer, ritorno e tast
   await page.screenshot({ path: info.outputPath(`patient-appointment-drawer-${info.project.name}.png`), fullPage: true })
   await drawer.getByRole('button', { name: 'Torna alla scheda paziente' }).click()
   await expect(drawer.getByRole('heading', { name: 'Paziente Sintetico' })).toBeVisible()
-  await expect(drawer.getByRole('heading', { name: /Sedute/ })).toBeVisible()
+  await expect(drawer.getByRole('heading', { name: 'Sedute', exact: true })).toBeVisible()
   await expect(visit).toBeFocused()
   expect(await drawer.evaluate(element => element.scrollTop)).toBeGreaterThanOrEqual(previous - 3)
 })
@@ -657,6 +657,7 @@ async function mockApi(page: Page, writes: { method: string; body: Record<string
         results: [{ name: 'APP-001', status: 'Closed', performed: 1, paid: 1, economic_state: 'Due' }],
       }
     }
+    else if (method.endsWith('operations.notifications.inbox')) message = {rows:[],more:false}
     else if (method.endsWith('operations.notifications.pending_outcomes')) message = []
     else if (req.method() === 'POST') message = { name: 'SYNTHETIC-NEW' }
     else status = 404
@@ -690,7 +691,7 @@ for (const entry of archiveCases) test(`archivio ${entry.label}: lista, dettagli
   const nav = page.getByRole('navigation', { name: 'Tipi di archivio' })
   await nav.getByRole('button', { name: entry.label, exact: true }).click()
   await expect(page.getByRole('heading', { name: entry.label, exact: true })).toBeVisible()
-  await expect(page.getByText('Nessun salvataggio Frappe.')).toBeVisible()
+  await expect(page.getByText('Le modifiche durano fino alla chiusura della pagina.')).toBeVisible()
   await page.screenshot({ path: `../../docs/evidence/issue-148/archive-${entry.label.toLowerCase().replaceAll(' ', '-')}-${testInfo.project.name}.png`, fullPage: true })
   const rows = page.locator('.archive-panel tbody tr')
   if (await rows.count()) { await rows.first().click(); await expect(page.getByRole('dialog')).toBeVisible(); await page.getByRole('dialog').getByRole('button', { name: 'Chiudi' }).click() }
@@ -703,7 +704,7 @@ for (const entry of archiveCases) test(`archivio ${entry.label}: lista, dettagli
   await form.getByRole('button', { name: 'Rivedi modifica di prova' }).click()
   await expect(page.getByRole('dialog', { name: 'Conferma modifica di prova' })).toBeVisible()
   await page.getByRole('button', { name: 'Conferma nella preview' }).click()
-  await expect(page.getByText('Bozza di prova aggiornata nel browser. Nessun dato salvato su Frappe.')).toBeVisible()
+  await expect(page.getByText('Bozza di prova aggiornata per questa sessione.')).toBeVisible()
   await expect(page.getByRole('dialog')).toContainText(entry.sample)
   expect(writes).toEqual([])
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width)
@@ -854,15 +855,9 @@ test('211 giorno offre gli inizi effettivi anche fra due tacche o fuori 07–21'
   await page.route('**/api/method/centrochange_core.operations.workspace.agenda_slots*',route=>route.fulfill({json:{message:{slots}}}))
   await page.goto('./#Agenda')
   await page.getByRole('button',{name:'Giorno',exact:true}).click()
-  const picker = page.getByRole('combobox',{name:/Orari prenotabili dalle 09:00/})
-  await expect(picker.locator('option:not(:disabled)')).toHaveText(['09:00','09:15','09:20'])
+  await expect(page.locator('.day-slot-control')).toHaveCount(times.length)
   const dialog = page.getByRole('dialog',{name:'Nuova prenotazione'})
-  for(const clock of ['09:15','09:20']) {
-    await picker.selectOption(clock)
-    await expect(dialog.getByLabel(/^Ora/)).toHaveValue(clock)
-    await dialog.getByRole('button',{name:'Chiudi'}).click()
-  }
-  for(const clock of ['06:35','09:40','22:12']) {
+  for(const clock of times) {
     await page.getByRole('button',{name:new RegExp('Prenota alle '+clock)}).click()
     await expect(dialog.getByLabel(/^Ora/)).toHaveValue(clock)
     await dialog.getByRole('button',{name:'Chiudi'}).click()
@@ -1211,7 +1206,7 @@ test('UAT alias demo: Finanza sola distingue Patient e Customer con nome coincid
   await mockApi(page, [], true, {}, {}, null, { demo_labels,can_write:false } as Partial<typeof financeBoot>, false)
   await page.goto('./#Finanza')
   await expect(page.getByRole('button', { name:'Pazienti',exact:true })).toHaveCount(0)
-  await expect(page.getByRole('tab',{name:'Incassi e crediti'})).toHaveCount(0)
+  await expect(page.getByRole('tab',{name:'Pagamenti pazienti'})).toHaveCount(0)
   await expect(page.getByRole('tab',{name:'Fatture emesse'})).toBeVisible()
   await expect(page.getByRole('columnheader',{name:'Intestatario'})).toBeVisible()
   await expect(page.locator('.finance-panel tbody')).toContainText('Cliente Sintetico')
@@ -1234,10 +1229,10 @@ test('notifiche: caricamento, errore e riprova con stato vuoto corretto', async 
   let fail = true
   let release = () => {}
   const gate = new Promise<void>(resolve => { release = resolve })
-  await page.route('**/api/method/frappe.client.get_list*', async route => {
+  await page.route('**/api/method/centrochange_core.operations.notifications.inbox*', async route => {
     await gate
     if (fail) await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ exc: 'SyntheticUnavailable' }) })
-    else await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ message: [] }) })
+    else await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ message: {rows:[],more:false} }) })
   })
   await page.goto('./')
   await openSection(page, 'Notifiche')
@@ -1254,15 +1249,15 @@ test('AUDIT-05: account professionista apre notifiche personali native senza cod
   await mockApi(page, [], false, {}, { roles: ['CC Professional'] })
   const requested: string[] = []
   page.on('request', request => {
-    if (request.url().includes('/api/method/frappe.client.get_list'))
-      requested.push(new URL(request.url()).searchParams.get('doctype') ?? '')
+    const url = new URL(request.url())
+    if (url.pathname.includes('operations.notifications.')) requested.push(url.pathname.split('.').pop() || '')
   })
   await page.goto('./')
   await openSection(page, 'Notifiche')
   await expect(page.getByRole('heading', { name: 'Notifiche', exact: true })).toBeVisible()
   await expect(page.getByText('Nessuna notifica recente')).toBeVisible()
-  expect(requested).toContain('Notification Log')
-  expect(requested).not.toContain('CC Notification')
+  expect(requested).toContain('inbox')
+  expect(requested).not.toContain('pending_outcomes')
   await expect(page.getByRole('button', { name: 'Gestione accessi' })).toHaveCount(0)
 })
 
@@ -1766,10 +1761,11 @@ test('pagamento fattura invoca servizio ERPNext con CSRF e chiave idempotente', 
   const writes: { method: string; body: Record<string, unknown>; headers: Record<string, string> }[] = []
   await mockApi(page,writes)
   await page.goto('./#Finanza')
-  await page.getByRole('tab',{name:'Incassi e crediti'}).click()
+  await page.getByRole('tab',{name:'Pagamenti pazienti'}).click()
   await chooseCombo(page,'Paziente','PAT-001')
-  const panel=page.getByRole('region',{name:'Incassi e crediti del paziente'})
-  await expect(panel).toContainText('4 sedute da saldare · 166,00')
+  const panel=page.getByRole('region',{name:'Posizione pagamenti del paziente'})
+  await expect(panel.locator('.billing-balance')).toContainText('4 sedute da saldare')
+  await expect(panel.locator('.billing-balance strong')).toContainText('166,00')
   for(const name of ['APP-1','APP-2','APP-3','APP-4'])await panel.getByLabel('Seleziona '+name).check()
   await panel.getByLabel('Operazione').selectOption('payment')
   await panel.getByLabel('Metodo di pagamento').selectOption('POS')
@@ -1787,10 +1783,11 @@ test('quattro sedute cumulative da 166 euro richiedono un solo pagamento con fat
   const writes: { method: string; body: Record<string, unknown>; headers: Record<string, string> }[] = []
   await mockApi(page,writes)
   await page.goto('./#Finanza')
-  await page.getByRole('tab',{name:'Incassi e crediti'}).click()
+  await page.getByRole('tab',{name:'Pagamenti pazienti'}).click()
   await chooseCombo(page,'Paziente','PAT-001')
-  const panel=page.getByRole('region',{name:'Incassi e crediti del paziente'})
-  await expect(panel).toContainText('4 sedute da saldare · 166,00')
+  const panel=page.getByRole('region',{name:'Posizione pagamenti del paziente'})
+  await expect(panel.locator('.billing-balance')).toContainText('4 sedute da saldare')
+  await expect(panel.locator('.billing-balance strong')).toContainText('166,00')
   for(const name of ['APP-1','APP-2','APP-3','APP-4'])await panel.getByLabel('Seleziona '+name).check()
   await panel.getByLabel('Operazione').selectOption('payment_and_invoice')
   await panel.getByLabel('Metodo di pagamento').selectOption('POS')
@@ -1802,6 +1799,93 @@ test('quattro sedute cumulative da 166 euro richiedono un solo pagamento con fat
   expect(call.body.request_key).toMatch(/^[a-f0-9]{32}$/)
   expect(call.body.posting_date).toMatch(/^\d{4}-\d{2}-\d{2}$/)
   expect(call.headers['x-frappe-csrf-token']).toBe('synthetic-test-token')
+})
+
+test('pagamenti pazienti distingue seduta da pagare, saldata e già fatturata', async ({page})=>{
+  await mockApi(page)
+  const base = billingPosition([44,39,39])
+  const sessions = base.sessions.map((session,i)=>({
+    ...session, paid:i===0?0:39, remaining:i===0?44:0, invoice:i===1?null:'FAT-222', invoiced:i===1?0:session.tariff
+  }))
+  await page.route('**/centrochange_core.finance.patient_billing.position*', route=>route.fulfill({json:{message:{
+    ...base,sessions,due_count:1,due_total:44,customer_label:'Intestatario dimostrativo'
+  }}}))
+  await page.goto('./#Finanza')
+  await page.getByRole('tab',{name:'Pagamenti pazienti'}).click()
+  await chooseCombo(page,'Paziente','PAT-001')
+  const panel=page.getByRole('region',{name:'Posizione pagamenti del paziente'})
+  await expect(panel.getByText('1 seduta da saldare',{exact:true})).toBeVisible()
+  await expect(panel.getByLabel('Seleziona APP-3')).toBeDisabled()
+  await panel.getByLabel('Seleziona APP-2').check()
+  await expect(panel.getByLabel('Operazione')).toHaveValue('invoice')
+  await expect(panel.getByText('1 seduta selezionata',{exact:true})).toBeVisible()
+  await expect(panel.getByRole('link',{name:'PDF fattura FAT-222'})).toHaveCount(1)
+  await panel.getByLabel('Seleziona APP-2').uncheck()
+  await panel.getByLabel('Seleziona APP-1').check()
+  await expect(panel.getByLabel('Operazione')).toHaveValue('payment')
+  await expect(panel.getByRole('option',{name:'Genera fattura',exact:true})).toHaveJSProperty('disabled',true)
+})
+
+test('fornitori e fatture ricevute distinguono il collegamento al professionista', async ({page})=>{
+  await mockApi(page)
+  await page.route('**/centrochange_core.finance.reporting.bootstrap*', route=>route.fulfill({json:{message:{
+    ...financeBoot,suppliers:[
+      {name:'SUP-P',supplier_name:'Studio Demo',tax_id:'DEMO-P',is_practitioner:true},
+      {name:'SUP-E',supplier_name:'Studio Demo',tax_id:'DEMO-E',is_practitioner:false}
+    ]
+  }}}))
+  await page.route('**/centrochange_core.finance.incoming.workspace*', route=>route.fulfill({json:{message:{
+    rows:['practitioner','external','unassigned'].map(kind=>({name:kind,issuer_kind:kind,invoice_number:kind,issuer_name:'Studio Demo',state:'Needs Classification',total:25})),
+    has_more:false,shared_cost_centers:[],supplier_groups:[],payment_modes:[]
+  }}}))
+  await page.goto('./#Finanza')
+  await page.getByRole('tab',{name:'Fornitori'}).click()
+  const professionals=page.getByRole('heading',{name:'Professionisti del centro'}).locator('..')
+  const externals=page.getByRole('heading',{name:'Fornitori esterni'}).locator('..')
+  await expect(professionals).toContainText('DEMO-P')
+  await expect(professionals).not.toContainText('DEMO-E')
+  await expect(externals).toContainText('DEMO-E')
+  await page.getByRole('searchbox').fill('DEMO-P')
+  await expect(externals).toContainText('Nessun risultato')
+  await page.getByRole('tab',{name:'Fatture ricevute'}).click()
+  for(const [key,label] of [['practitioner','Professionista del centro'],['external','Fornitore esterno'],['unassigned','Da identificare']]){
+    await expect(page.getByRole('row').filter({has:page.getByRole('button',{name:key,exact:true})})).toContainText(label)
+  }
+  const input=await page.getByRole('searchbox').boundingBox()
+  const button=await page.getByRole('button',{name:'Cerca',exact:true}).boundingBox()
+  expect(Math.abs(button!.height-input!.height)).toBeLessThanOrEqual(2)
+  expect(button!.width).toBeLessThan(110)
+})
+test('attivazione della scheda fatture aggiorna rubrica e scelta del fornitore nella stessa sessione', async ({page})=>{
+  await mockApi(page)
+  let activated=false
+  const supplier={name:'SUP-NEW',supplier_name:'Ada Dimostrativa',is_practitioner:true}
+  await page.route('**/centrochange_core.finance.reporting.bootstrap*', route=>route.fulfill({json:{message:{
+    ...financeBoot,suppliers:activated?[supplier]:[],
+  }}}))
+  await page.route('**/centrochange_core.finance.compensation.summary*', route=>route.fulfill({json:{message:{
+    can_write:true,supplier:activated?supplier.name:null,sessions:[],totals:{},rules:[],statements:[],invoice_options:[],
+  }}}))
+  await page.route('**/centrochange_core.finance.bridge.map_practitioner', route=>{
+    activated=true
+    return route.fulfill({json:{message:{supplier:supplier.name}}})
+  })
+  await page.route('**/centrochange_core.finance.incoming.workspace*', route=>route.fulfill({json:{message:{
+    rows:[{name:'SOURCE-TEST',invoice_number:'DEMO-NEW',issuer_name:'Ada Dimostrativa',state:'Needs Supplier Mapping',issuer_kind:'unassigned',total:25}],
+    has_more:false,shared_cost_centers:[],supplier_groups:[],payment_modes:[],
+  }}}))
+  await page.goto('./#Finanza')
+  await page.getByRole('tab',{name:'Compensi professionisti'}).click()
+  await chooseCombo(page,'Professionista','PR-001')
+  await page.getByRole('button',{name:'Attiva scheda per le fatture'}).click()
+  await expect(page.getByText('Scheda amministrativa attivata.')).toBeVisible()
+  await page.getByRole('tab',{name:'Fornitori',exact:true}).click()
+  await expect(page.getByRole('heading',{name:'Professionisti del centro'}).locator('..')).toContainText('Ada Dimostrativa')
+  await page.getByRole('tab',{name:'Fatture ricevute'}).click()
+  await page.getByRole('button',{name:'DEMO-NEW'}).click()
+  await page.getByRole('button',{name:'Collega fornitore'}).click()
+  await chooseCombo(page,'Fornitore','SUP-NEW')
+  await expect(page.getByRole('button',{name:'Conferma',exact:true})).toBeEnabled()
 })
 
 test('AUDIT-11 guest sceglie modalità, Direttore, slot 20 minuti gratuiti e prenota solo colloquio', async ({ page }, testInfo) => {
@@ -2372,13 +2456,11 @@ test('AUDIT-05 UAT-05-31: SCHEDULE_CHANGED con orari identici o malformati gesti
 
 test('AUDIT-05 UAT-05-33: notifiche localizzano importi in euro e date scadenza italiane', async ({ page }) => {
   await mockApi(page)
-  await page.route('**/api/method/frappe.client.get_list*', route => {
-    const url = new URL(route.request().url())
-    if (url.searchParams.get('doctype') === 'CC Notification') {
+  await page.route('**/api/method/centrochange_core.operations.notifications.inbox*', route => {
       return route.fulfill({
         contentType: 'application/json',
         body: JSON.stringify({
-          message: [
+          message: {rows: [
             {
               name: 'NOTIF-PAY-1',
               message: 'Prima di una seduta successiva è richiesta la verifica del pagamento. Importi aperti: 100.00 EUR — scadenza 2026-10-15. Bonifico DEV simulato: CC SYNTHETIC BANK.',
@@ -2391,11 +2473,9 @@ test('AUDIT-05 UAT-05-33: notifiche localizzano importi in euro e date scadenza 
               state: 'Sent',
               creation: '2026-10-12 11:08:03'
             }
-          ]
+          ], more:false}
         })
       })
-    }
-    return route.continue()
   })
 
   await page.goto('./#Notifiche')
@@ -2810,13 +2890,12 @@ test('AUDIT-07: form cancellazione mostra anteprima deterministica senza gergo i
 
 test('AUDIT-07: notifiche Direzione ripulite da gergo Notification Log in-app e spaziature corrette', async ({ page }) => {
   await mockApi(page)
-  await page.route('**/api/method/frappe.client.get_list*', async route => {
-    if (route.request().url().includes('doctype=CC+Notification')) {
+  await page.route('**/api/method/centrochange_core.operations.notifications.inbox*', route => {
       return route.fulfill({
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
-          message: [
+          message: {rows: [
             {
               name: 'CC-NOTIF-001',
               title: 'Sollecito pagamento',
@@ -2827,17 +2906,15 @@ test('AUDIT-07: notifiche Direzione ripulite da gergo Notification Log in-app e 
               channel: 'In-App',
               creation: '2026-10-27 10:00:00'
             }
-          ]
+          ], more:false}
         })
       })
-    }
-    return route.continue()
   })
 
   await page.goto('./#Notifiche')
   const panel = page.locator('.panel').filter({ has: page.getByRole('heading', { name: 'Notifiche e comunicazioni interne' }) })
   await expect(panel).not.toContainText('Notification Log in-app')
-  await expect(panel).toContainText('Gli avvisi compaiono qui. Non viene inviata alcuna email.')
+  await expect(panel).toContainText('Avvisi nell’app, dal più recente.')
 
   await expect(panel).toContainText('15/10/2026. Coordinate per bonifico bancario del centro.')
   await expect(panel).not.toContainText('15/10/2026.Coordinate')
@@ -2885,7 +2962,7 @@ test('ISSUE-156: card apre pagamenti, registra un parziale e rettifica nella pos
   await page.goto('./#Agenda')
   await page.locator('.week-event').first().click()
   await page.getByRole('button',{name:/Registra incasso \/ Apri situazione/}).click()
-  const panel=page.getByRole('region',{name:'Incassi e crediti del paziente'})
+  const panel=page.getByRole('region',{name:'Posizione pagamenti del paziente'})
   for(const name of ['APP-1','APP-2']){
     await panel.getByLabel('Seleziona '+name).check()
     await panel.getByLabel('Importo '+name).fill('50')
@@ -2893,13 +2970,15 @@ test('ISSUE-156: card apre pagamenti, registra un parziale e rettifica nella pos
   await panel.getByLabel('Metodo di pagamento').selectOption('POS')
   await panel.getByLabel('Causale').fill('Incasso sintetico')
   await panel.getByRole('button',{name:'Registra pagamento',exact:true}).click()
-  await expect(panel).toContainText('2 sedute da saldare · 76,00')
+  await expect(panel.locator('.billing-balance')).toContainText('2 sedute da saldare')
+  await expect(panel.locator('.billing-balance strong')).toContainText('76,00')
   expect(writes.find(w=>w.method.endsWith('patient_billing.process'))?.body.allocations).toEqual([{appointment:'APP-1',amount:50},{appointment:'APP-2',amount:50}])
   await panel.locator('details summary').click()
   await panel.getByRole('button',{name:'Rettifica incasso'}).click()
   await panel.getByLabel('Causale').fill('Rettifica sintetica')
   await panel.getByRole('button',{name:'Conferma rettifica'}).click()
-  await expect(panel).toContainText('2 sedute da saldare · 176,00')
+  await expect(panel.locator('.billing-balance')).toContainText('2 sedute da saldare')
+  await expect(panel.locator('.billing-balance strong')).toContainText('176,00')
   expect(writes.find(w=>w.method.endsWith('operational_receipts.reverse'))?.body.receipt).toBe('R1')
 
 })

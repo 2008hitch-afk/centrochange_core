@@ -31,6 +31,21 @@ function fileData(file:File):Promise<string> {
   })
 }
 
+// Suppliers may be created from both the professional profile and invoice intake.
+export function useCurrentSuppliers(center:string) {
+  const [rows,setRows]=useState<Row[]|null>(null)
+  const [error,setError]=useState('')
+  useEffect(()=>{
+    let active=true
+    setRows(null);setError('')
+    if(center)finance<FinanceBoot>('reporting.bootstrap',{center})
+      .then(data=>{if(active)setRows(data.suppliers)})
+      .catch(cause=>{if(active)setError(cause instanceof Error?cause.message:'Rubrica non disponibile.')})
+    return ()=>{active=false}
+  },[center])
+  return {rows,error}
+}
+
 export function SupplierIntake({center,boot,feedback,onChange}:Props) {
   const [offset,setOffset]=useState(0), [search,setSearch]=useState(''), [query,setQuery]=useState('')
   const [epoch,refresh]=useState(0), [queue,setQueue]=useState<Queue|null>(null), [error,setError]=useState('')
@@ -43,16 +58,16 @@ export function SupplierIntake({center,boot,feedback,onChange}:Props) {
     return ()=>{live=false}
   },[center,query,offset,epoch])
   const done=()=>{choose(null);select(null);refresh(n=>n+1);onChange?.()}
-  return <section className="panel panel-body finance-panel" aria-label="Fatture ricevute">
+  return <section className="panel panel-body finance-panel finance-intake" aria-label="Fatture ricevute">
     <div className="section-head"><h2>Fatture ricevute</h2>{boot.can_write && <Button onClick={()=>choose('capture')}>Acquisisci fattura</Button>}</div>
-    <form className="form-grid" onSubmit={e=>{e.preventDefault();setOffset(0);setQuery(search.trim())}}>
+    <form className="finance-search-form" onSubmit={e=>{e.preventDefault();setOffset(0);setQuery(search.trim())}}>
       <Field label="Cerca fattura o fornitore"><input type="search" value={search} onChange={e=>setSearch(e.target.value)}/></Field>
       <Button variant="secondary" type="submit">Cerca</Button>
     </form>
     <FormError error={error}/>
     {!queue && !error && <p role="status">Caricamento fatture…</p>}
-    {queue && (queue.rows.length ? <div className="table-scroll"><table><thead><tr><th>Documento</th><th>Fornitore</th><th>Data</th><th>Totale</th><th>Residuo</th><th>Stato</th></tr></thead><tbody>
-      {queue.rows.map(r=><tr key={text(r.name)}><td><button className="link-button" onClick={()=>select(r)}>{text(r.invoice_number) || 'Originale da verificare'}</button></td><td>{demoText(r.issuer_name) || '—'}</td>
+    {queue && (queue.rows.length ? <div className="table-scroll"><table><thead><tr><th>Documento</th><th>Emittente</th><th>Data</th><th>Totale</th><th>Residuo</th><th>Stato</th></tr></thead><tbody>
+      {queue.rows.map(r=><tr key={text(r.name)}><td><button className="link-button" onClick={()=>select(r)}>{text(r.invoice_number) || 'Originale da verificare'}</button></td><td>{demoText(r.issuer_name) || '—'}<small className="finance-party-kind">{r.issuer_kind==='practitioner'?'Professionista del centro':r.issuer_kind==='external'?'Fornitore esterno':'Da identificare'}</small></td>
         <td>{displayDate(r.invoice_date) || '—'}</td><td>{money(r.total)}</td><td>{r.native ? money((r.native as Row).outstanding_amount) : '—'}</td>
         <td><Chip>{states[text(r.state)] || text(r.state)}</Chip></td></tr>)}</tbody></table></div> : <Empty title="Nessuna fattura ricevuta" detail={query ? "Prova con un altro numero o fornitore." : "Le fatture ricevute appariranno qui dopo l’acquisizione."} />)}
     {queue && (offset>0 || queue.has_more) && <div className="form-actions"><Button variant="secondary" disabled={!offset} onClick={()=>setOffset(offset-50)}>Precedenti</Button><Button variant="secondary" disabled={!queue.has_more} onClick={()=>setOffset(offset+50)}>Successive</Button></div>}
@@ -94,6 +109,7 @@ function SourceDetail({source,writable,onClose,onChoose}:{source:Row;writable:bo
 
 function IntakeForm({choice,center,boot,queue,feedback,selected,onClose,onSuccess}:Props & {choice:Choice;queue:Queue;selected:Row|null;onClose:()=>void;onSuccess:()=>void}) {
   const {busy,error,run}=useAction(feedback,onSuccess)
+  const suppliers=useCurrentSuppliers(choice==='bind_supplier'?center:'')
   const {detail,error:detailError}=useDetail(choice==='draft'?text(selected?.name):'')
   const [channel,setChannel]=useState('Manual'),[file,setFile]=useState<File|null>(null)
   const [issuer,setIssuer]=useState(''),[company,setCompany]=useState(''),[number,setNumber]=useState('')
@@ -137,7 +153,7 @@ function IntakeForm({choice,center,boot,queue,feedback,selected,onClose,onSucces
   }
   const expenseAccounts=(boot.expense_categories || []).filter(a=>a.active).map(a=>({value:a.name,label:a.label}))
   const options=(xs:string[])=>xs.map(v=>({value:v,label:demoText(v)||v}))
-  return <Modal title={actions[choice]} onClose={onClose}><form className="stack" onSubmit={e=>{e.preventDefault();void run(save,'Operazione registrata.')}}>
+  return <Modal title={actions[choice]} onClose={onClose}><form className="finance-intake-form" onSubmit={e=>{e.preventDefault();void run(save,'Operazione registrata.')}}>
     {capture && <Field label="Modalità"><select value={channel} onChange={e=>{setChannel(e.target.value);setFile(null)}}><option value="Manual">Inserimento manuale</option><option value="XML">Carica XML</option><option value="PDF">Carica PDF da trascrivere</option></select></Field>}
     {capture && channel!=='Manual' && <Field label="Documento originale" required><input key={channel} type="file" required accept={channel==='XML'?'.xml':'.pdf'} onChange={e=>setFile(e.target.files?.[0] || null)}/></Field>}
     {manual && <>
@@ -146,7 +162,7 @@ function IntakeForm({choice,center,boot,queue,feedback,selected,onClose,onSucces
         <Field label="Numero documento" required><input value={number} onChange={e=>setNumber(e.target.value)} required/></Field>
         <Field label="Data documento" required><DateInput value={date} onChange={setDate} required/></Field>
         <Field label="Scadenza" required><DateInput value={due} onChange={setDue} required/></Field></div>
-      {lines.map((l,i)=><fieldset key={i}><legend>Riga {i+1}</legend><Field label="Descrizione" required><input value={l.description} onChange={e=>updateLine(i,'description',e.target.value)} required/></Field><div className="form-grid">
+      {lines.map((l,i)=><fieldset key={i} className="finance-invoice-line"><legend>Riga {i+1}</legend><Field label="Descrizione" required><input value={l.description} onChange={e=>updateLine(i,'description',e.target.value)} required/></Field><div className="form-grid">
         <Field label="Quantità" required><input type="number" step="any" min="0.000001" value={l.qty} onChange={e=>updateLine(i,'qty',e.target.value)} required/></Field>
         <Field label="Prezzo unitario" required><input type="number" step="any" min="0" value={l.rate} onChange={e=>updateLine(i,'rate',e.target.value)} required/></Field></div>
         {lines.length>1 && <Button variant="ghost" type="button" onClick={()=>setLines(x=>x.filter((_,idx)=>idx!==i))}>Rimuovi riga</Button>}</fieldset>)}
@@ -154,7 +170,8 @@ function IntakeForm({choice,center,boot,queue,feedback,selected,onClose,onSucces
       <div className="form-grid"><Field label="Imposte da documento"><input type="number" step="0.01" min="0" value={tax} onChange={e=>setTax(e.target.value)}/></Field>
         <Field label="Totale documento" required><input type="number" step="0.01" min="0.01" value={total} onChange={e=>setTotal(e.target.value)} required/></Field></div>
     </>}
-    {choice==='bind_supplier' && <SearchableSelect label="Fornitore" options={boot.suppliers.map(valueName)} value={supplier} onChange={setSupplier} required/>}
+    {choice==='bind_supplier' && !suppliers.rows && !suppliers.error && <p role="status">Caricamento fornitori…</p>}
+    {choice==='bind_supplier' && suppliers.rows && <SearchableSelect label="Fornitore" options={suppliers.rows.map(s=>({value:text(s.name),label:text(s.supplier_name || s.name)}))} value={supplier} onChange={setSupplier} required/>}
     {choice==='create_supplier' && <><SearchableSelect label="Gruppo fornitori" options={options(queue.supplier_groups)} value={group} onChange={setGroup} required/><Field label="Tipo di fornitore"><select value={supplierType} onChange={e=>setSupplierType(e.target.value)}><option value="Company">Società</option><option value="Individual">Persona fisica</option></select></Field></>}
     {choice==='draft' && detail && <>{detail.lines.map((l,i)=><div className="form-grid" key={i}><SearchableSelect label={text(l.description)} options={boot.items.filter(r=>r.is_purchase_item && !r.disabled && !r.is_stock_item).map(valueName)} value={items[i]||''} onChange={v=>setItems(x=>({...x,[i]:v}))} required/><SearchableSelect label={`Categoria specifica riga ${i+1}`} empty="Usa categoria della fattura" options={expenseAccounts} value={lineCategories[i]||''} onChange={v=>setLineCategories(x=>({...x,[i]:v}))}/></div>)}
       {detail.tax_total>0 && <SearchableSelect label="Conto imposte" options={boot.accounts.filter(a=>a.account_type==='Tax'&&!a.is_group&&!a.disabled).map(valueName)} value={taxAccount} onChange={setTaxAccount} required/>}
@@ -164,7 +181,7 @@ function IntakeForm({choice,center,boot,queue,feedback,selected,onClose,onSucces
     {['draft','amend','pay'].includes(choice) && <Field label="Data registrazione" required><DateInput value={date} onChange={setDate} required/></Field>}
     {choice==='pay' && <><Field label="Importo pagato" required><input type="number" min="0.01" step="0.01" value={amount} max={Number((selected?.native as Row)?.outstanding_amount)} onChange={e=>setAmount(e.target.value)} required/></Field><SearchableSelect label="Metodo di pagamento" options={queue.payment_modes.map(v=>({value:v,label:paymentMethodLabel(v,queue.payment_labels)}))} value={mode} onChange={setMode} required/></>}
     <Field label="Motivo dell’operazione" required><textarea value={reason} onChange={e=>setReason(e.target.value)} required maxLength={2000}/></Field>
-    <FormError error={detailError || error}/><Button type="submit" disabled={busy || (choice==='draft' && !detail)}>Conferma</Button>
+    <FormError error={suppliers.error || detailError || error}/><Button type="submit" disabled={busy || (choice==='draft' && !detail) || (choice==='bind_supplier' && !supplier)}>Conferma</Button>
   </form></Modal>
 }
 
@@ -180,6 +197,7 @@ export function ExpenseConfiguration({center,boot,feedback,onSaved}: Props & {on
   }
   return <section className="panel finance-panel finance-settings"><div className="section-head"><h2>Categorie di spesa</h2>
     {boot.is_manager && <Button variant="secondary" onClick={()=>edit('new')}>Nuova categoria</Button>}</div>
+    <p className="scope-note">Scegli come raggruppare le spese nelle fatture ricevute e nei report economici.</p>
     {rows.some(c=>!c.active) && <label className="check"><input type="checkbox" checked={showInactive} onChange={e=>setShowInactive(e.target.checked)}/> Mostra anche le categorie disattivate</label>}
     {visible.length ? <ul className="finance-catalog">{visible.map(c=><li key={c.name}><span>{c.label} {!c.active && <Chip>Disattivata</Chip>}</span>
       {boot.is_manager && <Button variant="ghost" aria-label={'Modifica '+c.label} onClick={()=>edit(c)}>Modifica</Button>}</li>)}</ul> : <Empty title="Nessuna categoria disponibile" detail="Le categorie attive saranno disponibili per classificare le nuove spese."/>}

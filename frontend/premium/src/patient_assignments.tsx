@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { type Boot, type Row, call, ops } from './api'
 import { centerNameFor, practitionerName, practitionerNameFor } from './display_names'
-import { type Feedback, Button, Chip, Field, FormError, SearchableSelect, useAction } from './ui'
+import { Disclosure, type Feedback, Button, Chip, Field, FormError, SearchableSelect, useAction } from './ui'
 
 export function PatientAssignments({ boot, patient, center, feedback, onSuccess }: { boot: Boot; patient: string; center: string; feedback: Feedback; onSuccess: () => void }) {
   const [rows, setRows] = useState<Row[]>([])
@@ -45,7 +45,7 @@ export function PatientAssignments({ boot, patient, center, feedback, onSuccess 
   return <section className="detail-section"><h3>Professionisti assegnati</h3>
     {loadError && <p className="inline-error" role="alert">{loadError}</p>}
     {loading ? <p>Caricamento assegnazioni…</p> : assigned.length ? assigned.map(r => <p key={String(r.name)}><Chip tone="good">Attivo</Chip> {practitionerNameFor(String(r.practitioner), boot.practitioners)}</p>) : <p>Nessun professionista assegnato visibile.</p>}
-    {!loading && inactive.length > 0 && <details><summary>Assegnazioni non attive ({inactive.length})</summary>{inactive.map(row => <p key={String(row.name)}><Chip tone="warn">Non attivo</Chip> {practitionerNameFor(String(row.practitioner), boot.practitioners)}</p>)}</details>}
+    {!loading && inactive.length > 0 && <Disclosure summary={<>Assegnazioni non attive ({inactive.length})</>}>{inactive.map(row => <p key={String(row.name)}><Chip tone="warn">Non attivo</Chip> {practitionerNameFor(String(row.practitioner), boot.practitioners)}</p>)}</Disclosure>}
     {canManage && <div className="action-grid"><Button variant="secondary" type="button" onClick={() => { setMode('assign'); setTargetCenter(center); setReason(''); setPractitioner(''); setActive('1') }}>Gestisci assegnazione</Button>{assigned.length > 0 && <Button variant="secondary" type="button" onClick={() => { setMode('reassign'); setTargetCenter(center); setReason(''); setPractitioner(''); setNext('') }}>Riassegna</Button>}</div>}
     {mode && <form className="action-form" onSubmit={e => { e.preventDefault(); void submit() }}><h3>{mode === 'reassign' ? 'Riassegna professionista' : 'Gestisci assegnazione'}</h3>
       {boot.centers.length>1 && <Field label={mode==='reassign'?'Sede di destinazione':'Sede assegnazione'} required><select value={targetCenter} onChange={e=>{setTargetCenter(e.target.value); setNext(''); if(mode!=='reassign')setPractitioner('')}}>{boot.centers.map(c=><option key={c.name} value={c.name}>{centerNameFor(c.name,boot.centers)}</option>)}</select></Field>}

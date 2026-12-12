@@ -146,7 +146,9 @@ def position(patient, center):
     rows.sort(key=lambda r:(r['date'], r['appointment']))
     history.sort(key=lambda r:(r['date'],r['name']), reverse=True)
     due = [r for r in rows if r['remaining'] > 0 and not r['allocation_pending']]
-    return {'patient': patient, 'customer': customer, 'sessions': rows, 'due_count': len(due),
+    return {'patient': patient, 'customer': customer,
+            'customer_label': frappe.db.get_value('Customer', customer, 'customer_name') if customer else None,
+            'sessions': rows, 'due_count': len(due),
             'due_total': sum(_minor(r['remaining']) for r in due)/100, 'receipts': history, 'methods': methods, 'payment_labels': {m['name']:m['label'] for m in options},
             'pending_posting_total':sum(_minor(r['amount']) for r in history if r.get('posting_pending'))/100,
             'related_patients': family, 'unallocated_count': sum(r['allocation_pending'] for r in rows)}

@@ -59,7 +59,7 @@ def catch_up():
 					key=f'closure-reminder:{date}:{doc.practitioner}'
 					existed=frappe.db.get_value('CC Notification',{'event_key':key},for_update=True)
 					enqueue_notice(key,user,'CLOSURE_REMINDER','Healthcare Practitioner',doc.practitioner,
-						'Hai sedute da chiudere oggi. Apri «Chiudi la mia giornata» per completarle prima delle ore 07:00.')
+						f'Sedute del {date:%d/%m/%Y} da chiudere. Completa la chiusura entro le 07:00 del giorno successivo.')
 					reminded+=int(not bool(existed))
 		return {'locked':locked,'reminders':reminded}
 	finally:

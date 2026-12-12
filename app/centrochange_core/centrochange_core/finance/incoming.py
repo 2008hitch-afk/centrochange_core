@@ -486,8 +486,23 @@ def workspace(center,start=0,search=None):
     native_ids=[r.purchase_invoice for r in rows[:50] if r.purchase_invoice]
     invoices={r.name:r for r in frappe.get_all('Purchase Invoice',filters={'cc_center':center,'name':['in',native_ids]},
         fields=['name','cc_cost_scope','outstanding_amount','grand_total','docstatus','status','due_date'])} if native_ids else {}
+    from centrochange_core.finance.bridge import practitioner_supplier_names
+    linked_suppliers = practitioner_supplier_names(row.supplier for row in rows[:50])
+    comparisons = frappe.get_all('CC Professional Comparison', filters={
+        'center': center, 'purchase_invoice': ['in', list(invoices)]},
+        fields=['purchase_invoice', 'statement']) if invoices else []
+    matched = {entry.purchase_invoice for entry in comparisons if entry.statement}
+    historical = {entry.purchase_invoice for entry in comparisons if not entry.statement}
     for row in rows[:50]:
-        row['native']=invoices.get(row.purchase_invoice)
+        row['native'] = invoices.get(row.purchase_invoice)
+        if row.supplier in linked_suppliers or row.purchase_invoice in matched:
+            kind = 'practitioner'
+        elif row.purchase_invoice in historical:
+            from centrochange_core.finance.compensation import legacy_invoice_practitioner
+            kind = 'practitioner' if legacy_invoice_practitioner(row.purchase_invoice) else 'unassigned'
+        else:
+            kind = 'external' if row.supplier else 'unassigned'
+        row['issuer_kind'] = kind
     costs=frappe.get_all('Cost Center',filters={'company':company,'disabled':0,'is_group':0},pluck='name',order_by='name')
     occupied=set(frappe.get_all('Branch',filters={'cc_company':company},pluck='cc_cost_center'))
     groups=frappe.get_all('Supplier Group',filters={'is_group':0},pluck='name',order_by='name')

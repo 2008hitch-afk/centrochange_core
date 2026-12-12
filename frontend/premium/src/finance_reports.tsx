@@ -346,7 +346,7 @@ export function FinanceReportsPage({
             </select>
           </Field>
           <p className="scope-note">
-            Fatture e pagamenti seguono il soggetto fornitore; il server non li ripartisce per seduta.
+            Fatture e pagamenti si riferiscono al professionista e possono comprendere più sedute.
           </p>
         </div>
       )}
@@ -364,7 +364,7 @@ export function FinanceReportsPage({
           <div className="detail-section">
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8, flexWrap: 'wrap' }}>
               <Chip tone={detail.blocked ? 'bad' : patientToSettleCount > 0 ? 'warn' : 'good'}>
-                {detail.blocked ? 'Blocco prenotazioni' : patientToSettleCount > 0 ? `${patientToSettleCount} sedute da saldare` : 'Posizione regolare'}
+                {detail.blocked ? 'Blocco prenotazioni' : patientToSettleCount > 0 ? `${patientToSettleCount} ${patientToSettleCount === 1 ? 'seduta' : 'sedute'} da saldare` : 'Posizione regolare'}
               </Chip>
               {Boolean(detail.deferred) && <Chip tone="blue">Scadenza differita</Chip>}
             </div>
@@ -404,7 +404,7 @@ export function FinanceReportsPage({
             <div className="customer-fiscal-banner">
               <strong>Intestatario: {demoCustomer(detail.key, detail.customer_label ?? '—')}</strong>
               <p>
-                Il residuo contabile, le fatture e gli incassi appartengono all'intestatario fiscale registrato (Customer) e non vengono suddivisi artificiosamente tra i singoli pazienti della famiglia.
+                Il residuo contabile, le fatture e gli incassi appartengono all'intestatario fiscale registrato e non vengono suddivisi artificiosamente tra i singoli pazienti della famiglia.
               </p>
               <div style={{ display: 'flex', gap: 16, marginTop: 10, flexWrap: 'wrap' }}>
                 <span>Residuo contabile: <strong>{money(totals?.outstanding)}</strong></span>

@@ -37,10 +37,11 @@ async function checkFinance(browser, fixture, {contextFor,login,artifacts}) {
       const page=await context.newPage()
       await login(page,fixture.users.director)
       await open(page,f.center,'Finanza')
-      await page.getByRole('tab',{name:'Incassi e crediti'}).click()
+      await page.getByRole('tab',{name:'Pagamenti pazienti'}).click()
       await select(page,'Paziente',f.patient,f.label)
-      const ledger=page.getByRole('region',{name:'Incassi e crediti del paziente'})
-      await ledger.getByText(/^4 sedute da saldare · 166,00/).waitFor()
+      const ledger=page.getByRole('region',{name:'Posizione pagamenti del paziente'})
+      await ledger.getByText('4 sedute da saldare',{exact:true}).waitFor()
+      assert.match(await ledger.locator('.billing-balance strong').innerText(),/166,00/)
       await ledger.screenshot({path:path.join(artifacts,'incassi-166-'+(width===390?'mobile':'desktop')+'.png'),animations:'disabled'})
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth))
       if(width===1440){
@@ -56,7 +57,8 @@ async function checkFinance(browser, fixture, {contextFor,login,artifacts}) {
         assert.equal(res.status(),200)
         const accounting=(await res.json()).message
         assert.ok(accounting.invoice && accounting.payments.length===1)
-        await ledger.getByText(/^0 sedute da saldare · 0,00/).waitFor()
+        await ledger.getByText('0 sedute da saldare',{exact:true}).waitFor()
+        assert.match(await ledger.locator('.billing-balance strong').innerText(),/0,00/)
         const native=await page.evaluate(async name=>{
           const response=await fetch('/api/method/centrochange_core.finance.receivables.position?'+new URLSearchParams({name}))
           if(!response.ok)throw new Error('Native invoice position unavailable')

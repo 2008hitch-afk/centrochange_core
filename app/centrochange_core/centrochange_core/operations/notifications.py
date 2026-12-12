@@ -68,16 +68,67 @@ def retry(name,reason):
     append('NOTIFICATION_RETRY',doc.doctype,name,None,{'state':'Pending'},reason)
     return {'name':name,'replay':False}
 
+def _closure_date(notice):
+    from datetime import date
+    prefix, _, suffix = (notice.event_key or '').partition(':')
+    day, _, practitioner = suffix.partition(':')
+    if (notice.kind == 'CLOSURE_REMINDER' and prefix == 'closure-reminder'
+            and notice.reference_doctype == 'Healthcare Practitioner' and practitioner):
+        try:
+            return date.fromisoformat(day).isoformat()
+        except ValueError:
+            pass
+    return None
+
+
+@frappe.whitelist(methods=['GET'])
+def inbox(start=0):
+    """Project each authorized event with its original date and recipient context."""
+    from centrochange_core.operations.workspace import require_actor
+    from centrochange_core.security.guards import is_manager, roles
+    require_actor()
+    personal = 'CC Professional' in roles() and not is_manager() and 'CC Secretariat' not in roles()
+    fields = ['name', 'event_key', 'kind', 'recipient', 'message', 'state', 'creation',
+              'reference_doctype', 'reference_name']
+    from frappe.utils import cint
+    offset = max(0, cint(start))
+    limit = 20
+    if personal:
+        rows = frappe.get_list('Notification Log', filters={'for_user': frappe.session.user},
+            fields=['name', 'subject', 'read', 'creation', 'cc_notification'],
+            start=offset, page_length=limit+1, order_by='creation desc, name desc')
+        names = [r.cc_notification for r in rows if r.cc_notification]
+        sources = {r.name: r for r in frappe.get_list('CC Notification',
+            filters={'name': ['in', names], 'recipient': frappe.session.user}, fields=fields,
+            page_length=len(names))} if names else {}
+        for row in rows:
+            notice = sources.get(row.cc_notification)
+            row.message = row.subject
+            row.kind = notice.kind if notice else None
+            row.work_date = _closure_date(notice) if notice else None
+    else:
+        rows = frappe.get_list('CC Notification', fields=fields, start=offset,
+            page_length=limit+1, order_by='creation desc, name desc')
+        recipients = list({row.recipient for row in rows})
+        people = dict(frappe.get_all('User', filters={'name': ['in', recipients]},
+            fields=['name', 'full_name'], as_list=True)) if recipients else {}
+        for row in rows:
+            row.work_date = _closure_date(row)
+            row.practitioner = row.reference_name if row.reference_doctype == 'Healthcare Practitioner' else None
+            row.recipient_label = people.get(row.recipient)
+            for key in ('event_key', 'reference_name', 'reference_doctype'):
+                row.pop(key, None)
+    return {'rows': rows[:limit], 'more': len(rows) > limit}
+
+
 @frappe.whitelist(methods=['GET'])
 def target(name):
     """Resolve historical payment notices only after checking both records' scope."""
     doc = frappe.get_doc('CC Notification', name)
     doc.check_permission('read')
     if doc.kind == 'CLOSURE_REMINDER':
-        parts = (doc.event_key or '').split(':')
-        if len(parts) >= 3 and parts[0] == 'closure-reminder':
-            return {'day_closure':parts[1]}
-        return None
+        day = _closure_date(doc)
+        return {'day_closure':day} if day else None
     if doc.reference_doctype != 'CC Payment Notice' or not doc.reference_name:
         return None
     notice = frappe.get_doc('CC Payment Notice', doc.reference_name)

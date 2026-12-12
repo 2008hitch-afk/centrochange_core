@@ -156,8 +156,26 @@ def checks(fixture):
 	assert automation.catch_up()['reminders']==0
 	reminder=frappe.db.get_value('CC Notification',{'event_key':f'closure-reminder:{date}:{prac1}'},
 		['recipient','message'],as_dict=True)
-	assert reminder and reminder.recipient==pro1 and reminder.message.startswith('Hai sedute da chiudere oggi.')
-	result.append('21:00 reminder and catch-up retries idempotent')
+	assert reminder and reminder.recipient==pro1 and f'{date:%d/%m/%Y}' in reminder.message
+	from centrochange_core.operations.notifications import inbox, deliver
+	key = f'closure-reminder:{date}:{prac1}'
+	name = frappe.db.get_value('CC Notification', {'event_key': key}, 'name')
+	previous_day = date - timedelta(days=1)
+	older = automation.enqueue_notice(f'closure-reminder:{previous_day}:{prac1}',pro1,
+		'CLOSURE_REMINDER','Healthcare Practitioner',prac1,'Hai sedute da chiudere oggi.')
+	assert older != name
+	for notice in (name, older):
+		deliver(notice)
+		deliver(notice)
+		assert frappe.db.count('Notification Log', {'cc_notification':notice}) == 1
+	for user, identity in [('Administrator', 'name'), (pro1, 'cc_notification')]:
+		frappe.set_user(user)
+		dates = {row.get(identity): row.work_date for row in inbox()['rows']}
+		assert dates.get(name) == str(date) and dates.get(older) == str(previous_day)
+	frappe.set_user(pro2)
+	assert not any(row.cc_notification in (name, older) for row in inbox()['rows'])
+	frappe.set_user('Administrator')
+	result.append('21:00 reminder, historical dates, native delivery and per-recipient replay')
 	frappe.flags.cc_test_clock=datetime.combine(date+timedelta(days=1),datetime.min.time()).replace(hour=7,tzinfo=lifecycle.ROME).astimezone(timezone.utc)
 	assert automation.catch_up()['locked']>=1
 	assert automation.catch_up()['locked']==0
