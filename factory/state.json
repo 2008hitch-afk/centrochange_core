@@ -263,7 +263,7 @@
       "commit_sha": "27552a4696d85e87f49df5b8e730867f987a9071",
       "risk_flags": [
         "COLLAUDO_OWNER_RESIDUO",
-        "PROFILO_FISCALE_UAT_DA_CONFIGURARE"
+        "PROFILO_FISCALE_REALE_DA_VALIDARE"
       ],
       "approvals": {},
       "implementer": "Codex orchestratore e agenti attiva_finance, passiva_finance, compensi_finance",
