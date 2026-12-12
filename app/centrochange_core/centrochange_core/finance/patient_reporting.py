@@ -19,8 +19,8 @@ def _groups(center):
         key=p.customer or 'patient:'+p.name
         groups.setdefault(key,{'key':key,'customer':p.customer,'patients':[]})['patients'].append({'name':p.name,'label':p.patient_name,'active':p.name in assigned})
     customers={r.customer for r in sources if r.customer}
-    customers.update(current_rows('Sales Invoice',{'cc_center':center},pluck='customer'))
-    customers.update(current_rows('Payment Entry',{'cc_center':center,'party_type':'Customer'},pluck='party'))
+    customers.update(row.customer for row in _bounded('Sales Invoice',{'cc_center':center},['customer']))
+    customers.update(row.party for row in _bounded('Payment Entry',{'cc_center':center,'party_type':'Customer'},['party']))
     for customer in customers:
         if customer:groups.setdefault(customer,{'key':customer,'customer':customer,'patients':[]})
     if len(groups)>500:frappe.throw('Riduci la ricerca: ci sono oltre 500 soggetti fiscali.')

@@ -33,3 +33,31 @@ def run():
     finally:
         frappe.flags.cc_test_clock=original_clock
         frappe.db.rollback(save_point='cc215_management_projection')
+
+
+def check_multisite(invoice, reason):
+    """Both local finance operators see their own lines and no mixed-document total."""
+    from centrochange_core.security.lifecycle import set_membership
+    from collections import defaultdict
+    _guard()
+    invoice_doc = frappe.get_doc('Sales Invoice', invoice)
+    expected = defaultdict(dict)
+    for line in invoice_doc.items:
+        venue = frappe.db.get_value('CC Economic Source Link', line.cc_economic_source, 'center')
+        expected[venue][line.cc_economic_source] = Decimal(str(line.net_amount))
+    assert len(expected) == 2
+    for index, (venue, lines) in enumerate(expected.items()):
+        viewer = frappe.get_doc({'doctype':'User', 'email':f'local-dashboard-{index}@example.invalid',
+            'first_name':'Collaudo sede', 'send_welcome_email':0, 'roles':[{'role':'CC Finance'}]}).insert().name
+        set_membership(viewer, venue, 1, reason)
+        try:
+            frappe.set_user(viewer)
+            day = invoice_doc.posting_date
+            results = economics.dashboard('*', day, day)['documents']
+            source_ids = {name for by_site in expected.values() for name in by_site}
+            seen = {r['name']:r['amount'] for r in results if r['type']=='CC Economic Source Link'
+                    and r['name'] in source_ids and r['measure']=='revenue'}
+            assert seen == lines
+            assert not any(r['name'] == invoice for r in results)
+        finally:
+            frappe.set_user('Administrator')

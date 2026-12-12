@@ -142,6 +142,105 @@ def _statement_view(doc, comparisons):
     return result
 
 
+def _old_comparisons(filters):
+    return current_rows(COMPARISON,{**filters,'statement':['is','not set']},
+        fields=['name','purchase_invoice','center','practitioner','expectations_json','state',
+                'expected_known','expected_amount','received_amount','currency','creation'])
+
+
+def _legacy_ids(row):
+    try:
+        ids=frappe.parse_json(row.expectations_json)
+    except (TypeError,ValueError):
+        return []
+    return ids if isinstance(ids,list) and all(isinstance(v,str) and v for v in ids) else []
+
+
+def legacy_invoice_practitioner(invoice_name):
+    rows = _old_comparisons({'purchase_invoice':invoice_name})
+    if not rows:
+        return None
+    doc = frappe.db.get_value('Purchase Invoice',invoice_name,['cc_center','supplier','currency','docstatus','is_return'],as_dict=True)
+    practitioners={r.practitioner for r in rows}
+    if (not doc or doc.docstatus!=1 or doc.is_return or len(practitioners)!=1
+            or {r.center for r in rows}!={doc.cc_center} or {r.currency for r in rows}!={doc.currency}):
+        return None
+    pro=next(iter(practitioners))
+    ids={key for r in rows for key in _legacy_ids(r)}
+    amounts=current_rows('CC Professional Expectation',{'name':['in',list(ids)]},
+        fields=['name','center','practitioner','supplier','currency']) if ids else []
+    if any((r.center,r.practitioner,r.supplier,r.currency)!=(doc.cc_center,pro,doc.supplier,doc.currency)
+           for r in amounts):
+        return None
+    if ids and len(amounts)==len(ids):
+        return pro
+    return pro if _supplier_practitioners(doc.supplier)=={pro} else None
+
+
+def _legacy_position(center, practitioner, matched):
+    """Retain native amounts once per invoice. Allocate only unambiguous immutable snapshots."""
+    invoices, allocated, pending, used = [], {}, set(), set()
+    invoice_sessions={}
+    unresolved_scope=False
+    grouped=defaultdict(list)
+    for row in _old_comparisons({'center':center,'practitioner':practitioner}):
+        grouped[row.purchase_invoice].append(row)
+    for name, comparisons in grouped.items():
+        native=frappe.db.get_value('Purchase Invoice',name,
+            ['name','posting_date','bill_no','supplier','company','cc_center','currency','docstatus','is_return',
+             'net_total','grand_total','outstanding_amount'],as_dict=True)
+        if not native or native.docstatus!=1 or native.is_return:
+            continue
+        attributable=legacy_invoice_practitioner(name)==practitioner
+        exact=attributable and name not in matched
+        candidates=[]
+        involved=set()
+        for row in sorted(comparisons,key=lambda r:(r.creation,r.name)):
+            ids=_legacy_ids(row)
+            if not ids:
+                unresolved_scope=True
+                exact=False
+                continue
+            facts=current_rows('CC Professional Expectation',{'name':['in',ids]},
+                fields=['name','center','practitioner','supplier','currency','appointment','amount','amount_known','state'])
+            amounts={}
+            for fact in facts:
+                if fact.center!=center or fact.practitioner!=practitioner or not fact.appointment:
+                    exact=False
+                    unresolved_scope=True
+                    continue
+                involved.add(fact.appointment)
+                if (fact.supplier!=native.supplier or fact.currency!=native.currency or fact.state!='OK'
+                        or not fact.amount_known or fact.appointment in amounts):
+                    exact=False
+                else:
+                    amounts[fact.appointment]=money(fact.amount)
+            if len(facts)!=len(ids):
+                unresolved_scope=True
+                exact=False
+            candidates.append(amounts)
+            if (row.state!='OK' or not row.expected_known or money(row.expected_amount)!=money(native.net_total)
+                    or money(row.received_amount)!=money(native.net_total) or sum(amounts.values(),ZERO)!=money(native.net_total)):
+                exact=False
+        if not candidates or any(candidate!=candidates[0] for candidate in candidates):
+            exact=False
+        pending.update(used.intersection(involved))
+        used.update(involved)
+        if exact:
+            allocated.update(candidates[0])
+        else:
+            pending.update(involved)
+        if attributable and name not in matched:
+            invoice_sessions[name]=involved
+            payments=_payment_rows(native)
+            invoices.append(dict(name=name,number=native.bill_no,date=native.posting_date,
+                billed=native.net_total,outstanding=native.outstanding_amount,
+                paid=sum((money(p['amount']) for p in payments),ZERO),payments=payments,allocation_pending=not exact))
+    for invoice in invoices:
+        if invoice_sessions[invoice['name']] & pending:
+            invoice['allocation_pending']=True
+    return invoices,allocated,pending,unresolved_scope
+
 def _session_rows(center, practitioner):
     return sorted(current_rows('Patient Appointment', {'cc_center':center, 'practitioner':practitioner, 'cc_performed':1,
         'status':['!=','Cancelled']}, fields=['name','patient','appointment_date','appointment_time','cc_service_item',
@@ -192,11 +291,14 @@ def _position(center, practitioner, start=None, end=None, personal=False, includ
                 deferred[line.appointment] = money(line.amount)
         if in_period(statement.posting_date) and (not personal or statement.published_at):
             statements.append(_statement_view(statement, comparison_rows[statement.name]))
+    historical,previously_billed,pending,scope_hold=_legacy_position(center,practitioner,
+        {r.purchase_invoice for comp in comparison_rows.values() for r in comp})
+    history=[item for item in historical if in_period(item['date'])]
     sessions = []
     totals = dict(performed=0, paid_sessions=0, unpaid_sessions=0, undetermined=0, theoretical=ZERO,
                   suggested=ZERO, authorized=ZERO, deferred=ZERO, remaining=ZERO, adjustment=ZERO,
-                  billed=sum((money(s['billed']) for s in statements), ZERO),
-                  paid=sum((money(s['paid']) for s in statements), ZERO))
+                  billed=sum((money(s['billed']) for s in statements+history), ZERO),
+                  paid=sum((money(s['paid']) for s in statements+history), ZERO))
     from centrochange_core.finance.patient_billing import session_balances
     balances = {}
     for row in _session_rows(center, practitioner):
@@ -226,15 +328,21 @@ def _position(center, practitioner, start=None, end=None, personal=False, includ
         eligible = settled or (include and (limit is None or ranks[row.patient] <= limit))
         adjustment = adjustments[row.name]
         authorized = allocated[row.name]
-        remaining = max(ZERO, theoretical + adjustment - authorized) if theoretical is not None else None
-        if not in_period(day) and not (include_carryover and start and day < start and remaining):
+        past_billed=previously_billed.get(row.name,ZERO)
+        settled_historically=row.name in previously_billed
+        review=scope_hold or row.name in pending or (settled_historically and authorized>0)
+        if settled_historically and not review:
+            theoretical=past_billed
+        remaining = (max(ZERO,theoretical+adjustment-authorized-past_billed)
+                     if theoretical is not None and not review else None)
+        if not in_period(day) and not (include_carryover and start and day < start and (remaining or review)):
             continue
         suggested = max(ZERO, remaining - deferred[row.name]) if eligible and remaining is not None else ZERO
         held = remaining - suggested if remaining is not None else None
         sessions.append(dict(appointment=row.name, date=day, service=row.cc_service_label or row.cc_service_item,
             service_item=row.cc_service_item, center=center, paid=settled, rule=rule.name if rule else None,
             theoretical=theoretical, suggested=suggested, authorized=authorized, deferred=held,
-            remaining=remaining, adjustment=adjustment, carryover=not in_period(day)))
+            remaining=remaining, settled_historically=settled_historically, historical_billed=past_billed if not review else None, allocation_pending=review, adjustment=adjustment, carryover=not in_period(day)))
         totals['performed'] += 1
         totals['paid_sessions' if settled else 'unpaid_sessions'] += 1
         totals['undetermined'] += theoretical is None
@@ -244,7 +352,7 @@ def _position(center, practitioner, start=None, end=None, personal=False, includ
     supplier = frappe.db.get_value('Healthcare Practitioner',practitioner,'supplier')
     invoice_options = current_rows('Purchase Invoice', {'cc_center':center, 'supplier':supplier,
         'docstatus':0, 'is_return':0}, fields=['name','bill_no','net_total','currency']) if can_write and supplier else []
-    return dict(sessions=sessions, statements=statements, totals=totals, rules=rules, currency='EUR',
+    return dict(sessions=sessions, statements=statements, historical_invoices=history, totals=totals, rules=rules, currency='EUR',
                 can_write=can_write, supplier=supplier if can_write else None, invoice_options=invoice_options)
 
 
@@ -299,6 +407,10 @@ def decide(center, practitioner, lines, action, reason, request_key):
         row = sessions.get(appointment)
         if not row:
             _forbidden()
+        if row['allocation_pending']:
+            frappe.throw('Verifica la fattura storica prima di modificare la liquidazione.')
+        if row['settled_historically']:
+            frappe.throw('La prestazione è già stata fatturata dal professionista.')
         if row['remaining'] is None:
             frappe.throw('Configura prima un compenso per la data della seduta.')
         if amount > row['remaining'] + adjustment:
@@ -358,7 +470,7 @@ def match_invoice(statement, purchase_invoice, reason, accept_difference=0):
         _forbidden()
     if _supplier_practitioners(invoice.supplier) != {doc.practitioner}:
         frappe.throw('Il fornitore deve identificare un solo professionista.')
-    if any(c.statement != statement for c in _matches(invoice=invoice.name)):
+    if _old_comparisons({'purchase_invoice':invoice.name}) or any(c.statement != statement for c in _matches(invoice=invoice.name)):
         frappe.throw('Questa fattura è già stata confrontata con un altro prospetto.')
     if any(c.purchase_invoice != invoice.name and frappe.db.get_value('Purchase Invoice',c.purchase_invoice,'docstatus') != 2
            for c in _matches(statement=statement)):

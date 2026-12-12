@@ -269,10 +269,7 @@ def compare(purchase_invoice,expectations,reason):
         'problem':None if known and expected==received else ('Expectation Unresolved' if not known else 'Amount Difference')}
     key=digest(data);old=frappe.db.get_value('CC Professional Comparison',{'snapshot_hash':key},for_update=True)
     if old:return {'name':old,'replay':True,'state':data['state']}
-    with internal_write('cc_operation_write'):
-        doc=frappe.get_doc({'doctype':'CC Professional Comparison',**data,'snapshot_hash':key,'recorded_by':frappe.session.user}).insert(ignore_permissions=True)
-    append('PROFESSIONAL_INVOICE_COMPARED',doc.doctype,doc.name,None,{'state':doc.state,'snapshot_hash':key},reason)
-    return {'name':doc.name,'replay':False,'state':doc.state}
+    frappe.throw('Per un nuovo confronto usa il prospetto autorizzato. Il confronto storico è consultabile.')
 
 
 def names(doctype,user=None):

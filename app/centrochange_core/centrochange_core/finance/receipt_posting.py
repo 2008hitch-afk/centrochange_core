@@ -18,6 +18,47 @@ def _net_receipts(patient, center):
             entries and all(not a.get('reversal_of') and a['cents'] > 0 for a in entries)}
 
 
+def _receivable_account(customer, company):
+    """Use ERPNext's party, party group and company defaults for this stored customer only."""
+    group = frappe.db.get_value('Customer', customer, 'customer_group')
+    for kind, name in (('Customer', customer), ('Customer Group', group)):
+        if name:
+            account = frappe.db.get_value('Party Account', {'parenttype':kind, 'parent':name, 'company':company}, 'account')
+            if account:
+                return account
+    return frappe.db.get_value('Company', company, 'default_receivable_account')
+
+
+def posting_prerequisite(receipt, customer):
+    """Missing native mappings leave cash received operationally visible for later posting."""
+    company = require_synthetic()
+    branch = frappe.db.get_value('Branch',receipt.center,['cc_company','cc_cost_center'],as_dict=True)
+    if not branch or not branch.cc_company or not branch.cc_cost_center:
+        return 'Configura la società e il centro di costo della sede.'
+    if branch.cc_company != company:
+        frappe.throw('La società della sede non corrisponde al profilo di test.',frappe.PermissionError)
+    if not customer:
+        return 'Collega un intestatario fiscale al paziente.'
+    if not frappe.db.get_value('Mode of Payment Account',{'parent':receipt.mode_of_payment,'company':company},
+                               'default_account'):
+        return 'Associa il metodo di pagamento a un conto banca o cassa nella configurazione Finance.'
+    if not _receivable_account(customer, company):
+        return 'Configura il conto crediti della società o dell’intestatario.'
+    return None
+
+
+def post_new_receipt(receipt_name, reason):
+    """Called under the closure/receipt lock and scope, also for authorized professionals."""
+    receipt = frappe.get_doc('CC Operational Receipt', receipt_name)
+    customer = frappe.db.get_value('Patient',receipt.patient,'customer',for_update=True)
+    missing = posting_prerequisite(receipt,customer)
+    if missing:
+        append('RECEIPT_POSTING_PENDING', receipt.doctype, receipt.name, None,
+               {'customer':customer,'missing':missing},reason)
+        return {'payment':None,'pending':True,'missing':missing}
+    return {'payment':native_payment(receipt,customer,reason).name,'pending':False}
+
+
 def native_payment(receipt, customer, reason):
     company = require_synthetic()
     existing = frappe.db.get_value('Payment Entry', {'cc_operational_receipt': receipt.name}, 'name', for_update=True)
@@ -26,20 +67,31 @@ def native_payment(receipt, customer, reason):
         if payment.docstatus != 1 or payment.party != customer or payment.company != company:
             frappe.throw('Verifica il pagamento nativo già collegato a questo incasso.')
         return payment
+    original = frappe.db.get_value('CC Audit Event', {'event_type':'RECEIPT_POSTING_PENDING',
+        'reference_name':receipt.name}, 'after_state', for_update=True)
+    original_customer = json.loads(original).get('customer') if original else None
+    if original_customer and original_customer != customer:
+        frappe.throw('L’intestatario fiscale è cambiato dopo l’incasso: verifica e rettifica la posizione.')
     branch = frappe.get_doc('Branch', receipt.center)
     if branch.cc_company != company or not branch.cc_cost_center:
         frappe.throw('Configura società e centro di costo della sede prima della registrazione contabile.')
     account = payment_mode_account(receipt.mode_of_payment, company)
-    from erpnext.accounts.party import get_party_account
-    receivable = get_party_account('Customer', customer, company)
-    if not receivable or frappe.db.get_value('Account', receivable, 'account_currency') != 'EUR':
+    receivable = _receivable_account(customer, company)
+    details = frappe.db.get_value('Account', receivable,
+        ['company','account_type','account_currency','is_group','disabled'], as_dict=True) if receivable else None
+    from erpnext.accounts.party import get_party_gle_currency
+    if (not details or details.company != company or details.account_type != 'Receivable'
+            or details.account_currency != 'EUR' or details.is_group or details.disabled
+            or get_party_gle_currency('Customer', customer, company) not in (None, '', 'EUR')):
         frappe.throw('Verifica il conto crediti EUR dell’intestatario fiscale.')
     amount = sum(a['cents'] for a in json.loads(receipt.allocations)) / 100
     if amount <= 0:
         frappe.throw('Seleziona un incasso originale con importo positivo.')
     payment = frappe.get_doc({'doctype': 'Payment Entry', 'company': company, 'payment_type': 'Receive',
         'posting_date': receipt.receipt_date, 'party_type': 'Customer', 'party': customer, 'paid_from': receivable,
-        'paid_from_account_currency': 'EUR', 'paid_to': account, 'paid_to_account_currency': 'EUR',
+        'paid_from_account_currency': 'EUR', 'paid_from_account_type': details.account_type,
+        'paid_to': account, 'paid_to_account_currency': 'EUR',
+        'paid_to_account_type': frappe.db.get_value('Account', account, 'account_type'),
         'source_exchange_rate': 1, 'target_exchange_rate': 1, 'paid_amount': amount, 'received_amount': amount,
         'mode_of_payment': receipt.mode_of_payment, 'cost_center': branch.cc_cost_center, 'cc_center': receipt.center,
         'cc_operational_receipt': receipt.name, 'reference_no': receipt.name, 'reference_date': receipt.receipt_date})

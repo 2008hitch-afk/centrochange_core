@@ -93,7 +93,8 @@ def native_history(patient, center):
         order by pe.posting_date desc, pe.name""", (patient,center),as_dict=True)
     records = []
     for row in payments:
-        if not frappe.has_permission('Sales Invoice','read',row.reference_name):
+        if not (frappe.has_permission('Sales Invoice','read',row.reference_name)
+                and frappe.has_permission('Payment Entry','read',row.payment)):
             continue
         lines = frappe.db.sql("""select s.patient,s.center,s.appointment,s.session_date,s.service_label
             from `tabSales Invoice Item` i join `tabCC Economic Source Link` s on s.name=i.cc_economic_source
@@ -124,11 +125,13 @@ def position(patient, center):
         history.extend(native_history(patient, scope))
         for receipt in receipts.history(patient, scope):
             entries = receipt['allocations']
+            payment = frappe.db.get_value('Payment Entry', {'cc_operational_receipt': receipt['name']},'name')
+            pending = not payment and not receipt['reversed'] and not any(e.get('reversal_of') for e in entries)
             history.append({'name': receipt['name'], 'date': str(receipt['receipt_date']), 'center': scope,
                 'mode_of_payment': receipt['mode_of_payment'], 'amount': sum(x['cents'] for x in entries)/100,
                 'reason': receipt['reason'], 'reversed': receipt['reversed'], 'allocations': entries,
                 'reversal_of': next((x.get('reversal_of') for x in entries if x.get('reversal_of')), None),
-                'payment': frappe.db.get_value('Payment Entry', {'cc_operational_receipt': receipt['name']},'name')})
+                'payment': payment, 'posting_pending':pending})
     # The method menu uses native accounts already configured for this synthetic company.
     company = frappe.db.get_value('Branch', center, 'cc_company')
     methods = frappe.db.sql('''select distinct m.name from `tabMode of Payment` m
@@ -147,6 +150,7 @@ def position(patient, center):
     due = [r for r in rows if r['remaining'] > 0 and not r['allocation_pending']]
     return {'patient': patient, 'customer': customer, 'sessions': rows, 'due_count': len(due),
             'due_total': sum(_minor(r['remaining']) for r in due)/100, 'receipts': history, 'methods': methods,
+            'pending_posting_total':sum(_minor(r['amount']) for r in history if r.get('posting_pending'))/100,
             'related_patients': family, 'unallocated_count': sum(r['allocation_pending'] for r in rows)}
 
 
@@ -247,6 +251,43 @@ def process(patient, center, action, appointments, request_key, reason, posting_
                 apply_to_invoice(invoice,reason)
     append('PATIENT_BILLING_COMPLETED','Patient',patient,{'key':key},{'fingerprint':fingerprint,'result':response},reason)
     return response
+
+
+@frappe.whitelist(methods=['POST'])
+@retry_deadlock_once
+@atomic
+def post_receipt(patient, center, receipt, reason):
+    """Account for existing money without recording another receipt or changing its date."""
+    from centrochange_core.finance.receipt_posting import _net_receipts, posting_prerequisite
+    lock()
+    require_synthetic()
+    patient_context(patient, center, True)
+    if not reason or not reason.strip() or len(reason)>2000:
+        frappe.throw('Indica la causale della contabilizzazione.')
+    doc=frappe.get_doc('CC Operational Receipt',receipt,for_update=True)
+    if (doc.patient,doc.center)!=(patient,center):
+        frappe.throw('Incasso non disponibile in questa posizione.',frappe.PermissionError)
+    entries=_net_receipts(patient,center).get(doc.name)
+    if not entries:
+        frappe.throw('Le rettifiche e gli incassi stornati non possono essere contabilizzati.')
+    for entry in entries:
+        if not frappe.has_permission('Patient Appointment','read',entry['appointment']):
+            frappe.throw('Accesso non autorizzato alla seduta.',frappe.PermissionError)
+    current_customer=frappe.db.get_value('Patient',patient,'customer',for_update=True)
+    existing=frappe.db.get_value('Payment Entry',{'cc_operational_receipt':doc.name},'name',for_update=True)
+    if not existing:
+        missing=posting_prerequisite(doc,current_customer)
+        if missing:
+            frappe.throw(missing)
+    payment=native_payment(doc,current_customer,reason)
+    names=[e['appointment'] for e in entries]
+    invoice_names=frappe.db.sql("""select distinct si.name from `tabSales Invoice` si
+        join `tabSales Invoice Item` i on i.parent=si.name join `tabCC Economic Source Link` s
+        on s.name=i.cc_economic_source where si.docstatus=1 and si.is_return=0 and s.appointment in %s""",
+        (tuple(names),),pluck=True)
+    for name in sorted(invoice_names):
+        apply_to_invoice(receivables.invoice(name,True),reason)
+    return {'payment':payment.name,'replay':bool(existing)}
 
 
 @frappe.whitelist(methods=['GET'])

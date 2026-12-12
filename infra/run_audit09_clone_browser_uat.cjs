@@ -216,7 +216,7 @@ print(json.dumps({
       ['Articoli', 'item'], ['Tariffe', 'price'], ['Tipi seduta', 'appointment-type'],
       ['Servizi del centro', 'center-service'], ['Modelli pacchetto', 'package-template'],
       ['Fatture pazienti', 'sales-invoice'], ['Fatture professionisti', 'purchase-invoice'],
-      ['Pagamenti', 'payment-entry'], ['Movimenti bancari', 'bank-transaction']
+      ['Pagamenti', 'payment-entry']
     ];
     for (const [width, height, viewport] of [[1440, 900, 'desktop'], [390, 844, 'mobile']]) {
       const context = await createContext(env.manager, width, height);

@@ -13,7 +13,7 @@ const tabs = ['Panoramica economica', 'Incassi e crediti', 'Fatture emesse', 'Co
 type Tab = typeof tabs[number]
 type Props = { boot: FinanceBoot; operations: Boot | null; center: string; feedback: Feedback }
 const failure = (cause: unknown) => cause instanceof Error ? cause.message : 'Caricamento non riuscito.'
-const sourceTypes: Record<string,string> = {'Sales Invoice':'Fattura emessa','Purchase Invoice':'Fattura ricevuta','Payment Entry':'Movimento di pagamento','Patient Appointment':'Seduta','CC Operational Receipt':'Incasso seduta','CC Compensation Statement':'Prospetto compensi'}
+const sourceTypes: Record<string,string> = {'Sales Invoice':'Fattura emessa','CC Economic Source Link':'Riga di prestazione','Purchase Invoice':'Fattura ricevuta','Payment Entry':'Movimento di pagamento','Patient Appointment':'Seduta','CC Operational Receipt':'Incasso seduta','CC Compensation Statement':'Prospetto compensi'}
 const moneyCell = (value: unknown) => value === null || value === undefined ? 'Da determinare' : money(value)
 const kpis: [string, string][] = [
   ['revenue', 'Fatturato netto'], ['collected','Incassi effettivi'], ['operating_due','Sedute da incassare, non fatturate'],
@@ -101,6 +101,6 @@ export function FinanceView(props: Props) {
     {tab==='Fatture ricevute' && <SupplierIntake center={center} boot={boot} feedback={feedback}/>}
     {tab==='Compensi professionisti' && <section className="panel finance-panel"><h2>Compensi professionisti</h2><SearchableSelect label="Professionista" value={professional} onChange={setProfessional} options={boot.practitioners.map(p=>({value:p.name,label:demoText(p.practitioner_name)}))}/>{professional && <CompensationPanel key={professional} center={center} practitioner={professional} boot={boot} feedback={feedback}/>}</section>}
     {tab==='Fornitori' && <section className="panel finance-panel"><h2>Fornitori</h2><Field label="Cerca un fornitore"><input value={supplier} onChange={e=>setSupplier(e.target.value)}/></Field><DataTable rows={boot.suppliers.filter(r=>String(r.supplier_name||r.name).toLowerCase().includes(supplier.toLowerCase()))} columns={[{key:'supplier_name',label:'Fornitore'},{key:'tax_id',label:'Identificativo fiscale'}]}/></section>}
-    {tab==='Configurazione' && <><PaymentConfiguration feedback={feedback}/><ExpenseConfiguration center={center} boot={boot} feedback={feedback}/><InvoiceSettings center={center} canWrite={boot.is_manager} feedback={feedback}/></>}
+    {tab==='Configurazione' && <>{boot.is_manager && <PaymentConfiguration feedback={feedback}/>}<ExpenseConfiguration center={center} boot={boot} feedback={feedback}/><InvoiceSettings center={center} canWrite={boot.is_manager} feedback={feedback}/></>}
   </>
 }

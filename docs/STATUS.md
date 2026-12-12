@@ -25,7 +25,7 @@ La colonna storica `Stato` conserva i seguenti esiti per il perimetro originaria
 | Requisiti integrativi | 16 | 20 | 14 | 8 |
 | Totale | 34 | 46 | 19 | 11 |
 
-Gli 11 BLOCKED sono scope sostituiti, rinviati, esclusi o non autorizzati nella matrice; non 11 bug. Riconciliare puntualmente con DECISIONS (in particolare intestatario e blocchi insoluti); non promuovere gli esiti senza nuove prove. Finance/Admin non ha alcun PASS registrato nella matrice, pur essendo presenti implementazioni: priorità di collaudo, non riscrittura indiscriminata.
+Questi conteggi fotografano il collaudo storico. La colonna del consolidamento nella matrice distingue i nuovi riscontri Finance, gli scenari che attendono validazione Owner e le integrazioni rinviate.
 
 ## Consegna
 

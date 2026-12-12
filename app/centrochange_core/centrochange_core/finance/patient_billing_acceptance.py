@@ -42,13 +42,22 @@ def _prepare():
     return center,practitioner,people,services,mode,date
 
 
-def _session(patient,practitioner,center,service,date,tag):
+def _session(patient,practitioner,center,service,date,tag,paid_method=None,closing_user=None):
     frappe.flags.cc_test_clock = None
     name = book(patient,practitioner,center,service,date,'10:00','finance215-book-'+tag,'Test nativo Finance')['name']
     doc = frappe.get_doc('Patient Appointment',name)
     from unittest.mock import patch
-    with patch.object(lifecycle, 'now_utc', return_value=lifecycle.start_utc(doc)+timedelta(minutes=55)):
-        lifecycle.close(name,0,'Chiusura sintetica Finance')
+    caller=frappe.session.user
+    try:
+        if closing_user:
+            frappe.set_user(closing_user)
+        with patch.object(lifecycle, 'now_utc', return_value=lifecycle.start_utc(doc)+timedelta(minutes=55)):
+            lifecycle.close(name,int(bool(paid_method)),'Chiusura sintetica Finance',paid_method)
+            if paid_method:
+                assert lifecycle.close(name,1,'Replica chiusura sintetica',paid_method)['replay']
+    finally:
+        if closing_user:
+            frappe.set_user(caller)
     return name
 
 
@@ -118,7 +127,18 @@ def run():
         _forbidden(lambda:billing.configure_payment_mode('Metodo sintetico Finance',cash,reason,'ar-denied'))
         assert invoice not in frappe.get_list('Sales Invoice',pluck='name',limit_page_length=0)
         assert not frappe.get_list('GL Entry',filters={'voucher_no':invoice},pluck='name')
+        from centrochange_core.finance import reporting, patient_reporting
+        report_day = frappe.utils.today()
+        report = reporting.summary(header,report_day,report_day)
+        assert not any(row.name == invoice for row in report['sales_invoices'])
+        assert not set(simultaneous['payments']).intersection(row.name for row in report['payments'])
+        reporting.export_csv(header,report_day,report_day)
+        assert invoice not in frappe.response.filecontent
+        patient_report = patient_reporting.patient_view(header,report_day,report_day,patient=primary)
+        assert not any(row['name'] == invoice for group in ('invoices','open_invoices') for row in patient_report[group])
         frappe.set_user('Administrator')
+        from centrochange_core.finance.economics_acceptance import check_multisite
+        check_multisite(invoice, reason)
         # Advance -> invoice -> balance. ERPNext reuses the same PE, even after replay.
         single=create(4,44)
         advance=action('payment',[single],'ar-before',allocation(single,15))
@@ -131,10 +151,37 @@ def run():
         assert len(balance['payments'])==1 and _payment(later).outstanding_amount==0
         operational_receipts.reverse(primary,center,balance['receipts'][0],reason,'ar-reverse')
         assert _payment(later).outstanding_amount==29
-        # A pre-existing operational receipt is monetised once on invoicing, even with no PE at origin.
+        # The old recording entry point and paid professional closure must also post cash once.
+        from centrochange_core.security.lifecycle import set_assignment
+        set_assignment(primary,center,professional,1,reason)
+        paid_session=_session(primary,professional,center,services[44],start+timedelta(weeks=27),'ar-close',
+                              mode,frappe.db.get_value('Healthcare Practitioner',professional,'user_id'))
+        closed=billing.position(primary,center)
+        paid_receipt=next(r for r in closed['receipts'] if any(a['appointment']==paid_session for a in r['allocations']))
+        assert not paid_receipt['posting_pending'] and _native_totals(paid_receipt['payment'])==44
+        paid_invoice=action('invoice',[paid_session],'ar-close-invoice')['invoice']
+        assert _payment(paid_invoice).outstanding_amount==0
+        assert frappe.db.count('Payment Entry',{'cc_operational_receipt':paid_receipt['name']})==1
+        direct=create(28,39)
+        args=(primary,center,frappe.utils.today(),mode,reason,'ar-old-endpoint',allocation(direct,11))
+        cash_receipt=operational_receipts.record(*args)
+        assert _native_totals(cash_receipt['payment'])==11 and operational_receipts.record(*args)['payment']==cash_receipt['payment']
+        # Existing operational entries with a missing account stay visible and can be posted after configuration.
+        pending_mode='Metodo sintetico senza conto'
+        frappe.get_doc({'doctype':'Mode of Payment','mode_of_payment':pending_mode,'type':'Cash','enabled':1}).insert()
         old=create(5,39)
-        receipt=operational_receipts.record(primary,center,frappe.utils.today(),mode,reason,'ar-legacy',allocation(old,9))['name']
+        receipt=operational_receipts.record(primary,center,frappe.utils.today(),pending_mode,reason,'ar-legacy',allocation(old,9))['name']
+        another=create(29,39)
+        second_receipt=operational_receipts.record(primary,center,frappe.utils.today(),pending_mode,reason,
+                                                   'ar-manual-post',allocation(another,7))['name']
         assert not frappe.db.exists('Payment Entry',{'cc_operational_receipt':receipt})
+        view=billing.position(primary,center)
+        assert view['pending_posting_total']>=16 and all(
+            next(r for r in view['receipts'] if r['name']==n)['posting_pending'] for n in (receipt,second_receipt))
+        _forbidden(lambda:billing.post_receipt(primary,center,second_receipt,reason))
+        billing.configure_payment_mode(pending_mode,cash,reason,'ar-add-account')
+        recovered=billing.post_receipt(primary,center,second_receipt,reason)['payment']
+        assert _native_totals(recovered)==7 and billing.post_receipt(primary,center,second_receipt,reason)['replay']
         historic=action('invoice',[old],'ar-legacy-invoice')['invoice']
         assert _payment(historic).outstanding_amount==30
         assert frappe.db.count('Payment Entry',{'cc_operational_receipt':receipt,'docstatus':1})==1
@@ -157,7 +204,8 @@ def run():
         return {'result':'PASS','cumulative':166,'native_cash':166,'session_count':4,'approved_credit':83,
                 'scenarios':['advance','invoice first','combined','partial','historical receipt','two venues',
                              'shared customer','replay','overpayment','duplicate invoice','cancel/amend','credit',
-                             'reversal','GL and Payment Ledger balances','per-line ACL','immutable print settings']}
+                             'reversal','GL and Payment Ledger balances','per-line ACL','immutable print settings','paid professional closure posts once',
+                             'existing receipt API posts once','missing account remediation']}
     finally:
         frappe.set_user('Administrator')
         frappe.flags.cc_test_clock=previous

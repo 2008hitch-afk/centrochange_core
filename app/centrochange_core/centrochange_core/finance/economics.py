@@ -66,37 +66,61 @@ class Projection:
             'posting_date':['between',[self.start,self.end]]}, fields=['name','cc_center','posting_date',*fields])
 
     def sales(self):
-        for doc in self.native('Sales Invoice',['currency','outstanding_amount']):
-            if doc.currency != 'EUR':
-                frappe.throw('Seleziona un perimetro contabile in EUR.')
-            lines=current_rows('Sales Invoice Item',{'parent':doc.name},
-                               fields=['net_amount','cc_economic_source'])
-            venues, professionals = set(),set()
-            for item in lines:
-                source=frappe.db.get_value('CC Economic Source Link',item.cc_economic_source,
-                        ['center','practitioner'],as_dict=True) if item.cc_economic_source else None
-                venue, pro=(source.center,source.practitioner) if source else (doc.cc_center,'')
-                venues.add(venue);professionals.add(pro)
-                if venue in self.centers:
-                    self.add('revenue',item.net_amount,doc.posting_date,venue,'Sales Invoice',doc.name,pro)
-            # Never grant a partial-scope user the amount of an entire mixed invoice.
-            if venues and venues.issubset(self.centers):
-                self.add('receivables',doc.outstanding_amount,doc.posting_date,
-                         next(iter(venues)) if len(venues)==1 else MIXED,'Sales Invoice',doc.name,
-                         next(iter(professionals)) if len(professionals)==1 else '')
+        # Select by immutable line location as well as by header location. A local
+        # row on a mixed invoice exposes its source, never the foreign header total.
+        rows = frappe.db.sql("""
+            select si.name, si.currency, si.posting_date, si.cc_center, si.outstanding_amount,
+                   item.net_amount, source.name as source, source.center, source.practitioner
+            from `tabSales Invoice` si
+            join `tabSales Invoice Item` item on item.parent=si.name
+            left join `tabCC Economic Source Link` source on source.name=item.cc_economic_source
+            where si.docstatus=1 and si.posting_date between %(start)s and %(end)s
+              and (si.cc_center in %(venues)s or exists (
+                  select 1 from `tabSales Invoice Item` subtotal
+                  join `tabCC Economic Source Link` local_source on local_source.name=subtotal.cc_economic_source
+                  where subtotal.parent=si.name and local_source.center in %(venues)s))
+            order by si.name, item.idx
+        """, {'start': self.start, 'end': self.end, 'venues': tuple(self.centers)}, as_dict=True)
+        invoices = defaultdict(list)
+        for row in rows:
+            invoices[row.name].append(row)
+        for name, items in invoices.items():
+            first = items[0]
+            venues = {row.center or row.cc_center for row in items}
+            whole = first.cc_center in self.centers and venues.issubset(self.centers)
+            for row in items:
+                venue = row.center or row.cc_center
+                if venue not in self.centers:
+                    continue
+                if row.currency != 'EUR':
+                    frappe.throw('Seleziona un perimetro contabile in EUR.')
+                self.add('revenue', row.net_amount, row.posting_date, venue,
+                         'Sales Invoice' if whole else 'CC Economic Source Link',
+                         name if whole else row.source, row.practitioner)
+            if whole:
+                professionals = {row.practitioner or '' for row in items}
+                self.add('receivables', first.outstanding_amount, first.posting_date,
+                         next(iter(venues)) if len(venues) == 1 else MIXED, 'Sales Invoice', name,
+                         next(iter(professionals)) if len(professionals) == 1 else '')
+
+    def invoice_practitioner(self, invoice):
+        from centrochange_core.finance.compensation import legacy_invoice_practitioner
+        statement = frappe.db.get_value('CC Professional Comparison', {
+            'purchase_invoice': invoice, 'statement': ['is', 'set']}, 'statement')
+        if statement:
+            return frappe.db.get_value('CC Compensation Statement', statement, 'practitioner')
+        return legacy_invoice_practitioner(invoice)
 
     def payables(self):
         for doc in self.native('Purchase Invoice',['currency','cc_cost_scope','outstanding_amount','supplier']):
             if doc.currency != 'EUR':
                 frappe.throw('Seleziona un perimetro contabile in EUR.')
             venue=SHARED if doc.cc_cost_scope=='Shared' else doc.cc_center
-            match=frappe.db.get_value('CC Professional Comparison',{'purchase_invoice':doc.name,
-                'statement':['is','set']},'statement')
-            pro=frappe.db.get_value('CC Compensation Statement',match,'practitioner') if match else ''
-            suspected=not match and frappe.db.exists('Healthcare Practitioner',{'supplier':doc.supplier})
+            pro = self.invoice_practitioner(doc.name)
+            suspected = not pro and frappe.db.exists('Healthcare Practitioner', {'supplier': doc.supplier})
             for line in current_rows('Purchase Invoice Item',{'parent':doc.name},fields=['net_amount','expense_account']):
                 self.add('purchase',line.net_amount,doc.posting_date,venue,'Purchase Invoice',doc.name,pro,line.expense_account)
-                if not match and not suspected:
+                if not pro and not suspected:
                     self.add('overhead',line.net_amount,doc.posting_date,venue,'Purchase Invoice',doc.name,'',line.expense_account)
             if suspected:
                 self.add('missing',1,doc.posting_date,venue,'Purchase Invoice',doc.name)
@@ -130,8 +154,7 @@ class Projection:
                 if attrs.cc_center not in self.centers:
                     continue
                 venue=SHARED if attrs.cc_cost_scope=='Shared' else attrs.cc_center
-                statement=frappe.db.get_value('CC Professional Comparison',{'purchase_invoice':ref.reference_name,'statement':['is','set']},'statement')
-                pro=frappe.db.get_value('CC Compensation Statement',statement,'practitioner') if statement else ''
+                pro = self.invoice_practitioner(ref.reference_name)
                 self.add('supplier_paid',value,pe.posting_date,venue,'Payment Entry',pe.name,pro)
                 if pro:
                     self.add('professional_paid',value,pe.posting_date,venue,'Payment Entry',pe.name,pro)

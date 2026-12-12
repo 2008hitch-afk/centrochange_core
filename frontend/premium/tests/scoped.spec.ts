@@ -510,7 +510,7 @@ test('Professionista: modifica operativa senza passare da Archivi', async ({ pag
 test('GOAL75: il deep link pagamento verifica il documento nel perimetro autorizzato', async ({page})=>{
   await mock(page,[])
   const requests:string[]=[]
-  await page.route('**/api/method/centrochange_core.finance.payments.detail*',route=>{
+  await page.route('**/api/method/centrochange_core.finance.documents.detail*',route=>{
     const ref=new URL(route.request().url()).searchParams.get('name') || ''
     requests.push(ref)
     if(ref==='PAY-001')return route.fallback()

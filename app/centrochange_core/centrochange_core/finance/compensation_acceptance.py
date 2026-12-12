@@ -2,11 +2,74 @@
 from datetime import timedelta
 
 import frappe
+from centrochange_core.finance import documents
+from centrochange_core.security.lifecycle import set_membership
 from centrochange_core.finance import economics as dashboard
 from centrochange_core.finance import bridge, compensation, incoming, professional_economics as economics
 from centrochange_core.finance.incoming_acceptance import xml
 from centrochange_core.finance.patient_billing_acceptance import _forbidden, _guard, _prepare, _session
 
+
+def _legacy_checks(center,professional,appointments,rule,supplier,issuer,item,expense,mode):
+    """Populate immutable legacy shape while using actual ERPNext posting and cash allocation."""
+    from centrochange_core.security.audit import internal_write, serialize
+    reason='Collaudo proiezione storica compensi'
+    def received(tag,indexes):
+        snapshots=[]
+        for i in indexes:
+            source=bridge.capture(appointments[i],reason)['name']
+            expectation=economics.capture(source,reason,rule)['name']
+            assert frappe.db.get_value('CC Professional Expectation',expectation,'amount')==25
+            snapshots.append(expectation)
+        # The supplier can receive ordinary invoices before its professional mapping exists.
+        frappe.db.set_value('Healthcare Practitioner',professional,'supplier',None)
+        try:
+            src=incoming.intake(center,xml(issuer,tag),reason)['name']
+            incoming.bind_supplier(src,supplier,reason)
+            invoice=incoming.draft(src,[item],expense,frappe.utils.today(),frappe.utils.today(),tag+'-draft',reason)['name']
+            incoming.submit(invoice,reason)
+            pe=incoming.pay(invoice,40,frappe.utils.today(),tag+'-pay',reason,mode_of_payment=mode,reference=tag)['payment']
+        finally:
+            frappe.db.set_value('Healthcare Practitioner',professional,'supplier',supplier)
+        total=25*len(snapshots)
+        history=dict(center=center,practitioner=professional,purchase_invoice=invoice,
+            expectations_json=serialize(sorted(snapshots)),expected_known=1,expected_amount=float(total),
+            received_amount=100.0,currency='EUR',state='OK' if total==100 else 'REVIEW',
+            problem=None if total==100 else 'Amount Difference')
+        with internal_write('cc_operation_write'):
+            legacy=frappe.get_doc(dict(doctype='CC Professional Comparison',**history,
+                snapshot_hash=economics.digest(history),recorded_by='Administrator')).insert(ignore_permissions=True)
+        assert not legacy.statement and economics.compare(invoice,snapshots,reason)['replay']
+        assert frappe.db.count('GL Entry',{'voucher_no':invoice,'is_cancelled':0})>=2
+        assert frappe.db.count('GL Entry',{'voucher_no':pe,'is_cancelled':0})>=2
+        return invoice,legacy.name,snapshots
+    exact,old,snapshots=received('COMP215-HIST-EXACT',range(6,10))
+    unclear,review,_=received('COMP215-HIST-REVIEW',[10,11])
+    data=compensation.summary(center,professional)
+    sessions={s['appointment']:s for s in data['sessions']}
+    for i in range(6,10):
+        row=sessions[appointments[i]]
+        assert row['historical_billed']==25 and row['remaining']==0 and row['authorized']==0 and not row['allocation_pending']
+    for i in (10,11):
+        row=sessions[appointments[i]]
+        assert row['historical_billed'] is None and row['remaining'] is None and row['allocation_pending']
+    assert sessions[appointments[12]]['remaining']==25 and not sessions[appointments[12]]['allocation_pending']
+    invoices={i['name']:i for i in data['historical_invoices']}
+    assert invoices[exact]['paid']==invoices[unclear]['paid']==40
+    assert invoices[exact]['billed']==invoices[unclear]['billed']==100
+    assert not invoices[exact]['allocation_pending'] and invoices[unclear]['allocation_pending']
+    assert compensation.legacy_invoice_practitioner(exact)==professional
+    frappe.db.set_value('Healthcare Practitioner',professional,'supplier',None)
+    try:
+        assert compensation.legacy_invoice_practitioner(exact)==professional
+    finally:
+        frappe.db.set_value('Healthcare Practitioner',professional,'supplier',supplier)
+    for i in (6,10):
+        _forbidden(lambda:compensation.decide(center,professional,[{'appointment':appointments[i],'amount':1}],
+                                              'Authorize',reason,'double-history-'+str(i)))
+    _forbidden(lambda:economics.compare(unclear,snapshots,reason))
+    assert frappe.db.get_value('CC Professional Comparison',old,'statement') in ('',None)
+    assert frappe.db.get_value('CC Professional Comparison',review,'state')=='REVIEW'
 
 def run():
     _guard()
@@ -118,11 +181,30 @@ def run():
         _forbidden(lambda:compensation.summary(center,professional))
         _forbidden(lambda:compensation.original(name))
         assert name not in {r['name'] for r in compensation.summary(center)['statements']}
+        frappe.set_user('Administrator')
+        def user_with_role(email,role):
+            user = frappe.get_doc({'doctype':'User','email':email,'first_name':'Collaudo',
+                'send_welcome_email':0,'roles':[{'role':role}]}).insert(ignore_permissions=True).name
+            set_membership(user,center,1,reason)
+            return user
+        secretary=user_with_role('comp-secretariat@finance215.example.invalid','CC Secretariat')
+        accountant=user_with_role('comp-accountant@finance215.example.invalid','CC Accountant')
+        frappe.set_user(secretary)
+        assert compensation.summary(center,professional)['can_write']
+        assert decide([select(5,5)],'Authorize','comp215-secretary')['name']
+        frappe.set_user(accountant)
+        assert documents.detail(center,'Purchase Invoice',invoice)['name']==invoice
+        assert incoming.workspace(center,search='COMP215-SYNTHETIC')['rows']
+        _forbidden(lambda:compensation.summary(center,professional))
+        _forbidden(lambda:decide([select(5,5)],'Authorize','comp215-accountant'))
+        frappe.set_user('Administrator')
+        _legacy_checks(center,professional,appointments,rule['name'],supplier,issuer,item,expense,mode)
         return dict(status='PASS',performed_unpaid=20,theoretical=500,authorized_statement=85,
                     received_invoice=100,paid=40,outstanding=60,carried_forward=415,
                     checks=['effective service rate','no historical repricing','deferral and carryover',
                     'partial approval and adjustment','replay and duplicate prevention','private publication',
-                    'supplier mismatch review','native GL and payment references','peer isolation'])
+                    'supplier mismatch review','native GL and payment references','peer isolation',
+                    'management and personal roles','secretariat partial authorization','accountant read-only invoice','exact legacy allocation','ambiguous legacy allocation held','historical native PI and PE'])
     finally:
         frappe.set_user('Administrator')
         frappe.flags.cc_test_clock=previous_clock

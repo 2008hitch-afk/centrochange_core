@@ -3,10 +3,11 @@ import { type Boot, type FinanceBoot, displayDate, finance, money, requestKey, r
 import { Button, Empty, Field, FormError, Metric, Modal, SearchableSelect, type Feedback, useAction } from './ui'
 import { demoText } from './demo_labels'
 
-type Session = { appointment:string; date:string; center:string; service:string; paid:boolean; theoretical:number|null; suggested:number; authorized:number; deferred:number|null; remaining:number|null; adjustment:number; carryover:boolean }
+type Session = { appointment:string; date:string; center:string; service:string; paid:boolean; theoretical:number|null; suggested:number; authorized:number; deferred:number|null; remaining:number|null; adjustment:number; allocation_pending?:boolean; historical_billed?:number|null; carryover:boolean }
 type Rule = { name:string; service_item?:string; valid_from:string; valid_to?:string; basis:string; value:number; periodicity?:string; unpaid_policy?:string; use_threshold:number; suggestion_threshold:number }
 type Statement = { name:string; date:string; total:number; action:string; published:boolean; purchase_invoice?:string; invoice_number?:string; invoice_status?:string; difference:number|null; invoice_total:number; invoice_outstanding:number; difference_accepted:boolean; paid:number; file_available:boolean; payments:{name:string;date:string;amount:number}[]; lines:{appointment:string;date:string;service_item:string;amount:number;adjustment:number}[] }
-type Summary = { sessions:Session[]; statements:Statement[]; rules:Rule[]; totals:Record<string,number>; can_write:boolean; supplier?:string; invoice_options:{name:string;bill_no:string;net_total:number}[] }
+type HistoricalInvoice = {name:string; number:string; date:string; billed:number; paid:number; outstanding:number; allocation_pending:boolean}
+type Summary = { historical_invoices?:HistoricalInvoice[]; sessions:Session[]; statements:Statement[]; rules:Rule[]; totals:Record<string,number>; can_write:boolean; supplier?:string; invoice_options:{name:string;bill_no:string;net_total:number}[] }
 type Props = {center:string; practitioner?:string; readOnlyPersonal?:boolean; feedback:Feedback; boot?:Boot|FinanceBoot|null}
 const periods: Record<string,string> = {Monthly:'Mensile', Weekly:'Settimanale', Quarterly:'Trimestrale', 'On Demand':'Su richiesta'}
 type Selection = Record<string,{amount:string;adjustment:string}>
@@ -131,12 +132,16 @@ export function CompensationPanel({center,practitioner,readOnlyPersonal=false,fe
       <h3>Sedute</h3>
       {data.sessions.length>0?<div className="table-scroll"><table><thead><tr>{canWrite&&<th><input aria-label="Seleziona tutte le sedute disponibili" type="checkbox" checked={keys.length>0&&keys.length===data.sessions.filter(s=>Number(s.remaining)>0).length} onChange={e=>setKeys(e.target.checked?data.sessions.filter(s=>Number(s.remaining)>0).map(s=>s.appointment):[])}/></th>}<th>Data</th><th>Servizio</th><th>Incasso</th><th>Teorico</th><th>Autorizzato</th><th>Disponibile</th></tr></thead>
         <tbody>{data.sessions.map(r=><tr key={r.appointment}>{canWrite&&<td><input aria-label={'Seleziona seduta '+r.appointment} type="checkbox" checked={keys.includes(r.appointment)} disabled={!(Number(r.remaining)>0)} onChange={e=>setKeys(e.target.checked?[...keys,r.appointment]:keys.filter(k=>k!==r.appointment))}/></td>}
-          <td>{displayDate(r.date)}{r.carryover?' · Riporto':''}</td><td>{demoText(r.service)}</td><td>{r.paid?'Incassata':'Da incassare'}</td><td>{money(r.theoretical)}</td><td>{money(r.authorized)}</td><td>{money(r.remaining)}</td></tr>)}</tbody></table></div>:<Empty title="Nessuna seduta nel periodo"/>}
+          <td>{displayDate(r.date)}{r.carryover?' · Riporto':''}</td><td>{demoText(r.service)}</td><td>{r.paid?'Incassata':'Da incassare'}</td><td>{money(r.theoretical)}</td><td>{money(r.authorized)}</td><td>{r.allocation_pending?'Fattura storica da verificare':r.remaining===null?'Da determinare':money(r.remaining)}{Number(r.historical_billed)>0&&<small> · Già fatturato {money(r.historical_billed)}</small>}</td></tr>)}</tbody></table></div>:<Empty title="Nessuna seduta nel periodo"/>}
       {canWrite&&<div className="form-actions"><Button disabled={!keys.length} onClick={()=>setAction('Authorize')}>Autorizza selezione</Button> <Button variant="secondary" disabled={!keys.length} onClick={()=>setAction('Defer')}>Rinvia selezione</Button></div>}
       <h3>Prospetti e fatture</h3>
       {data.statements.length?<div className="table-scroll"><table><thead><tr><th>Data</th><th>Decisione</th><th>Importo</th><th>Prospetto</th></tr></thead><tbody>
         {data.statements.map(s=><tr key={s.name}><td>{displayDate(s.date)}</td><td>{s.action==='Authorize'?'Autorizzato':'Rinviato'}</td><td>{money(s.total)}</td><td><Button variant="secondary" onClick={()=>setOpened(s)}>Apri prospetto</Button></td></tr>)}
       </tbody></table></div>:<Empty title="Nessun prospetto nel periodo"/>}
+      {!!data.historical_invoices?.length&&<section><h3>Fatture professionali storiche</h3>
+        <div className="table-scroll"><table><thead><tr><th>Fattura</th><th>Data</th><th>Fatturato netto</th><th>Pagato</th><th>Residuo</th></tr></thead>
+          <tbody>{data.historical_invoices.map(i=><tr key={i.name}><td>{demoText(i.number || i.name)}{i.allocation_pending&&<small> · Attribuzione alle sedute da verificare</small>}</td>
+            <td>{displayDate(i.date)}</td><td>{money(i.billed)}</td><td>{money(i.paid)}</td><td>{money(i.outstanding)}</td></tr>)}</tbody></table></div></section>}
       <h3>Condizioni economiche</h3>
       {data.rules.map(r=><p key={r.name}>{r.service_item?demoText(r.service_item):'Tutti i servizi'} · {r.basis==='Percentage'?r.value+'%':money(r.value)} · dal {displayDate(r.valid_from)}{r.valid_to?' al '+displayDate(r.valid_to):''} · {periods[r.periodicity || 'Monthly']} · {r.unpaid_policy==='Include Unpaid'?'Anche sedute non incassate':'Solo sedute incassate'}{r.use_threshold?' · Soglia suggerita '+r.suggestion_threshold:''}</p>)}
       {canWrite&&<><Button variant="secondary" onClick={()=>setRuleForm(true)}>Nuova condizione</Button>

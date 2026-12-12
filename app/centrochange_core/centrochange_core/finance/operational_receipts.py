@@ -1,4 +1,4 @@
-"""Synthetic-only operational receipts; no posting to the accounting ledger."""
+"""Audited synthetic receipts with native payment posting when mappings are configured."""
 from decimal import Decimal, InvalidOperation
 from hashlib import sha256
 import json
@@ -134,16 +134,27 @@ def reverse(patient, center, receipt, reason, request_key):
 @atomic
 def record(patient, center, receipt_date, mode_of_payment, reason, request_key, allocations):
     lock(); require_synthetic(); patient_context(patient, center, True)
-    return _record(patient, center, receipt_date, mode_of_payment, reason, request_key, allocations)
+    result = _record(patient, center, receipt_date, mode_of_payment, reason, request_key, allocations)
+    return _finish_legacy_receipt(result, reason)
 
 
 def record_from_authorized_closure(doc, mode_of_payment, reason):
     # Private helper: the lifecycle caller has already enforced appointment,
     # practitioner and center permissions under the same transaction lock.
     require_synthetic()
-    return _record(doc.patient, doc.cc_center, frappe.utils.today(), mode_of_payment, reason,
+    result = _record(doc.patient, doc.cc_center, frappe.utils.today(), mode_of_payment, reason,
         'legacy-settlement:' + doc.name + ':' + str(int(doc.cc_settlement_revision or 0)+1),
         [{'appointment':doc.name, 'amount':doc.cc_price_snapshot}])
+    return _finish_legacy_receipt(result, reason)
+
+
+def _finish_legacy_receipt(result, reason):
+    if result['replay']:
+        payment=frappe.db.get_value('Payment Entry',{'cc_operational_receipt':result['name'],'docstatus':1},'name')
+        return {**result,'payment':payment}
+    from centrochange_core.finance.receipt_posting import post_new_receipt
+    return {**result,**post_new_receipt(result['name'],reason)}
+
 
 
 def _record(patient, center, receipt_date, mode_of_payment, reason, request_key, allocations, allow_invoice=False, remaining_by_session=None):

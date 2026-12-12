@@ -10,10 +10,10 @@ type Session = {
 type Receipt = {
   name: string; date: string; mode_of_payment: string; amount: number | null; native?: boolean; center: string; reason: string
   allocations: { appointment: string; appointment_date: string; service_label: string; cents: number }[]
-  reversed: boolean; reversal_of: string | null; payment: string | null
+  posting_pending?: boolean; reversed: boolean; reversal_of: string | null; payment: string | null
 }
 type Position = {
-  patient: string; customer: string; sessions: Session[]; due_count: number; due_total: number
+  patient: string; customer: string; sessions: Session[]; due_count: number; due_total: number; pending_posting_total?: number
   receipts: Receipt[]; methods: string[]; related_patients: {name: string; label: string}[]; unallocated_count: number
 }
 type Action = 'payment' | 'invoice' | 'payment_and_invoice'
@@ -31,6 +31,7 @@ export function PatientBilling({patient, center, canWrite, feedback, onChange}: 
   const [reason, setReason] = useState('')
   const [date, setDate] = useState(romeToday)
   const [action, setAction] = useState<Action>('payment')
+  const [pending, setPending] = useState<Receipt | null>(null)
   const [reverse, setReverse] = useState<Receipt | null>(null)
   const [error, setError] = useState('')
   const [loadError, setLoadError] = useState('')
@@ -39,7 +40,7 @@ export function PatientBilling({patient, center, canWrite, feedback, onChange}: 
   const identity = useRef({payload: '', key: ''})
   useEffect(() => {
     let current = true
-    setData(null); setSelected({}); setRelative(''); setFamily(null); setError(''); setLoadError(''); setReverse(null)
+    setData(null); setSelected({}); setRelative(''); setFamily(null); setError(''); setLoadError(''); setReverse(null); setPending(null)
     if (!patient || !center) return
     finance<Position>('patient_billing.position',{patient,center}).then(r => {
       if (current) { setData(r); setMode(r.methods.length === 1 ? r.methods[0] : '') }
@@ -75,10 +76,14 @@ export function PatientBilling({patient, center, canWrite, feedback, onChange}: 
     return identity.current.key
   }
   async function send() {
-    if (busy || !reason.trim() || (!reverse && !allowed)) return
+    if (busy || !reason.trim() || (!reverse && !pending && !allowed)) return
     setBusy(true);setError('')
     try {
-      if(reverse) {
+      if(pending) {
+        const result = await finance<{payment:string}>('patient_billing.post_receipt',
+          {patient,center:pending.center,receipt:pending.name,reason},true)
+        feedback('Incasso contabilizzato · '+result.payment)
+      } else if(reverse) {
         const payload={patient,center:reverse.center,receipt:reverse.name,reason}
         await finance('operational_receipts.reverse',{...payload,request_key:key(payload)},true)
         feedback('Incasso rettificato')
@@ -96,6 +101,7 @@ export function PatientBilling({patient, center, canWrite, feedback, onChange}: 
   return <section className="panel" aria-label="Incassi e crediti del paziente">
     <h3>Incassi e crediti</h3>
     <p><strong>{data.due_count} sedute da saldare · {money(data.due_total)}</strong></p>
+    {!!data.pending_posting_total && <p role="status">Incassi in attesa di contabilizzazione: <strong>{money(data.pending_posting_total)}</strong>. Apri l’incasso nello storico per registrare il movimento contabile.</p>}
     {data.unallocated_count>0 && <p role="status">{data.unallocated_count} sedute con un’attribuzione storica da verificare.</p>}
     {data.customer && <p>Intestatario fiscale: {data.customer}</p>}
     {canWrite && data.related_patients.length>0 && <Field label="Aggiungi sedute dello stesso intestatario"><select value={relative} onChange={e=>setRelative(e.target.value)}>
@@ -113,19 +119,20 @@ export function PatientBilling({patient, center, canWrite, feedback, onChange}: 
       </tr>)}</tbody></table></div> : <p>Nessuna seduta da incassare.</p>}
     <h4>Storico incassi</h4>
     {data.receipts.length===0 && <p>Nessun incasso registrato.</p>}
-    {data.receipts.map(r=><details key={r.name}><summary>{displayDate(r.date)} · {r.mode_of_payment} · {r.amount===null ? 'Importo cumulativo in fattura' : money(r.amount)}{r.reversed ? ' · Stornato' : r.reversal_of?' · Rettifica':''}</summary>
+    {data.receipts.map(r=><details key={r.name}><summary>{displayDate(r.date)} · {r.mode_of_payment} · {r.amount===null ? 'Importo cumulativo in fattura' : money(r.amount)}{r.posting_pending?' · Da contabilizzare':''}{r.reversed ? ' · Stornato' : r.reversal_of?' · Rettifica':''}</summary>
       <p>{r.reason} · {r.center}{r.payment && ' · '+r.payment}</p><ul>{r.allocations.map(a=><li key={a.appointment}>{displayDate(a.appointment_date)} · {a.service_label} · {money(a.cents/100)}</li>)}</ul>
-      {canWrite&&!r.native&&!r.reversed&&!r.reversal_of&&<Button variant="secondary" onClick={()=>{setReverse(r);setReason('')}}>Rettifica incasso</Button>}
+      {canWrite&&r.posting_pending&&<Button variant="secondary" onClick={()=>{setPending(r);setReverse(null);setReason('')}}>Contabilizza incasso</Button>}
+      {canWrite&&!r.native&&!r.reversed&&!r.reversal_of&&<Button variant="secondary" onClick={()=>{setPending(null);setReverse(r);setReason('')}}>Rettifica incasso</Button>}
     </details>)}
-    {canWrite && (requirements.length>0 || reverse) && <form onSubmit={e=>{e.preventDefault();void send()}}>
-      {reverse ? <p>Rettifica dell’incasso del {displayDate(reverse.date)} · {money(reverse.amount)}</p> :
+    {canWrite && (requirements.length>0 || reverse || pending) && <form onSubmit={e=>{e.preventDefault();void send()}}>
+      {pending ? <p>Contabilizzazione dell’incasso del {displayDate(pending.date)} · {money(pending.amount)}</p> : reverse ? <p>Rettifica dell’incasso del {displayDate(reverse.date)} · {money(reverse.amount)}</p> :
       <><Field label="Operazione"><select value={action} onChange={e=>setAction(e.target.value as Action)}>{Object.entries(actions).map(([v,label])=><option key={v} value={v}>{label}</option>)}</select></Field>
         <div className="form-grid"><Field label="Data documento"><DateInput value={date} onChange={setDate} required/></Field>
         {payAction && <Field label="Metodo di pagamento"><select required value={mode} onChange={e=>setMode(e.target.value)}><option value="">Seleziona un metodo</option>{data.methods.map(m=><option key={m}>{m}</option>)}</select></Field>}</div>
         <p>{requirements.length} sedute selezionate{payAction&&' · Da incassare '+money(totalPaid)}</p></>}
       <Field label="Causale" required><input required value={reason} maxLength={2000} onChange={e=>setReason(e.target.value)}/></Field>
-      <div className="form-actions"><Button type="submit" disabled={busy || !reason.trim() || (!reverse&&!allowed)}>{reverse?'Conferma rettifica':actions[action]}</Button>
-        {reverse&&<Button type="button" variant="secondary" onClick={()=>setReverse(null)}>Annulla</Button>}</div>
+      <div className="form-actions"><Button type="submit" disabled={busy || !reason.trim() || (!reverse&&!pending&&!allowed)}>{pending?'Conferma contabilizzazione':reverse?'Conferma rettifica':actions[action]}</Button>
+        {(reverse||pending)&&<Button type="button" variant="secondary" onClick={()=>{setReverse(null);setPending(null)}}>Annulla</Button>}</div>
     </form>}
     <FormError error={error}/>{last && <p role="status">Registrazione confermata{last.invoice && ' · '+last.invoice}{last.payments.length>0 && ' · '+last.payments.join(', ')}</p>}
   </section>

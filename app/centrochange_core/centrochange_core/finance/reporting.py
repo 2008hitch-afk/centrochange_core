@@ -18,7 +18,10 @@ def _interval(start,end):
 
 
 def _bounded(doctype,filters,fields):
-    rows=current_rows(doctype,filters,fields=fields)
+    if doctype in ('Sales Invoice', 'Payment Entry', 'Purchase Invoice'):
+        rows = frappe.get_list(doctype, filters=filters, fields=fields, page_length=501)
+    else:
+        rows = current_rows(doctype, filters, fields=fields)
     if len(rows)>500:frappe.throw('Riduci i filtri del report: ci sono oltre 500 record.')
     return rows
 
@@ -142,7 +145,7 @@ def records(center, doctype, search='', limit=None, offset=0):
         limit, offset = page(limit, offset)
     allowed_types = {
         'CC Incoming Invoice': ['name', 'state', 'supplier', 'invoice_number', 'invoice_date', 'total', 'currency', 'purchase_invoice', 'problem'],
-        'Sales Invoice': ['name', 'docstatus', 'posting_date', 'customer', 'customer_name', 'grand_total', 'outstanding_amount', 'currency'],
+        'Sales Invoice': ['name', 'docstatus', 'posting_date', 'customer', 'customer_name', 'grand_total', 'outstanding_amount', 'currency', 'is_return'],
         'Purchase Invoice': ['name', 'docstatus', 'posting_date', 'supplier', 'supplier_name', 'grand_total', 'outstanding_amount', 'currency', 'cc_incoming_source'],
         'CC Economic Source Link': ['name', 'appointment', 'session_date', 'practitioner', 'patient', 'price', 'currency', 'performed', 'economic_state'],
         'CC Professional Expectation': ['name', 'appointment', 'practitioner', 'state', 'amount', 'amount_known', 'problem', 'rule']

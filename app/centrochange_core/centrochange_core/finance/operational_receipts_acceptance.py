@@ -12,8 +12,11 @@ def run():
     center = data['fixture']['centers'][0]
     appointment = data['appointments']['Alfa non incassata 2']
     draft_appointment = data['appointments']['Alfa non incassata 1']
-    method = frappe.get_all('Mode of Payment', filters={'enabled':1}, pluck='name', limit_page_length=1)[0]
-    accounting = {dt:frappe.db.count(dt) for dt in ('Sales Invoice','Payment Entry','GL Entry')}
+    # The demo's native test profile supplies an explicit account for this mode.
+    method = frappe.db.get_single_value('CC Finance Settings', 'receipt_mode')
+    assert method and frappe.db.get_value('Mode of Payment', method, 'enabled')
+    sales_before = frappe.db.count('Sales Invoice')
+    payments_before = set(frappe.get_all('Payment Entry', pluck='name', limit_page_length=0))
     frappe.db.savepoint('cc156_acceptance')
     try:
         frappe.set_user(manager)
@@ -128,7 +131,7 @@ def run():
             pass
         assert round(float(next(d['amount'] for d in collections.position(patient,center)['debts'] if d['name']==appointment)),2) == round(before-partial,2)
         assert receipts.history(patient,center)[-1]['allocations']
-        receipts.record(**{**payload,'request_key':'cc156-multi-replacement', 'allocations':[
+        replacement = receipts.record(**{**payload,'request_key':'cc156-multi-replacement', 'allocations':[
             {'appointment':appointment,'amount':1}, {'appointment':draft_appointment,'amount':1}]})
         final = receipts.record(**{**payload,'request_key':'cc156-final', 'allocations':[
             {'appointment':appointment,'amount':round(before-partial-1,2)}]})
@@ -225,10 +228,22 @@ def run():
         frappe.set_user(manager)
         assert receipts.allocated(patient,center)[pending] == int(float(pending_doc.cc_price_snapshot)*100)
         assert frappe.db.get_value('Patient Appointment',pending,'cc_paid') == 1
-        assert {dt:frappe.db.count(dt) for dt in accounting} == accounting
+        assert frappe.db.count('Sales Invoice') == sales_before
+        created = set(frappe.get_all('Payment Entry', pluck='name', limit_page_length=0)) - payments_before
+        paid_closure = next(row for row in receipts.history(patient, center)
+                            if any(a['appointment'] == pending for a in row['allocations']))
+        expected = {result['name']: 1, multi['name']: 2, replacement['name']: 1, final['name']: 2, paid_closure['name']: 1}
+        assert len(created) == len(expected)
+        for name in created:
+            entry = frappe.get_doc('Payment Entry', name)
+            assert expected.pop(entry.cc_operational_receipt) == entry.docstatus
+            if entry.docstatus == 1:
+                from centrochange_core.finance.patient_billing_acceptance import _native_totals
+                assert float(_native_totals(name)) == float(entry.paid_amount)
+        assert not expected
         return {'partial_multi_complete_and_replay':'PASS','receipt_corrections_and_residuals':'PASS',
             'unpaid_closure_later_partial_and_booking':'PASS','draft_invoice_and_overpayment_denied':'PASS',
-            'professional_denied':'PASS','no_accounting_documents':'PASS','notification_target_and_dedup':'PASS',
+            'professional_denied':'PASS','only_linked_payments_and_balanced_ledger':'PASS','notification_target_and_dedup':'PASS',
             'professional_paid_closure_uses_receipt':'PASS'}
     finally:
         frappe.flags.cc_test_clock = None

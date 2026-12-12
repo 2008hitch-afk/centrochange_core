@@ -26,7 +26,17 @@ def read():
     require_finance_manager()
     company = require_synthetic()
     settings = frappe.get_doc('CC Finance Settings')
+    issuer = frappe.get_doc('Company', company)
+    requirements = {
+        'Identificativo fiscale della società': issuer.tax_id,
+        'Regime fiscale della società': issuer.get('fiscal_regime'),
+        'Indirizzo della società': frappe.db.exists('Dynamic Link', {'parenttype':'Address',
+            'link_doctype':'Company', 'link_name':company}),
+        'Modello imposte di prova': settings.sales_tax_template,
+        'Metodo di pagamento predefinito': settings.receipt_mode,
+    }
     return {'template':settings.sales_tax_template,'mode':settings.receipt_mode,
+            'missing':[label for label,value in requirements.items() if not value],
             'stamp':settings.get(NOTES[0]),'exemption':settings.get(NOTES[1]),
             'templates':frappe.get_all('Sales Taxes and Charges Template',filters={'company':company,'disabled':0},pluck='name'),
             'modes':frappe.get_all('Mode of Payment',filters={'enabled':1},pluck='name'),

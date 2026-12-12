@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import os
+import re
 import subprocess
 import shutil
 import test_audit09_isolated_clone as clone
@@ -69,7 +70,12 @@ def browser_fixture(phase):
                              clone.BACKEND_CONTAINER, "/home/frappe/frappe-bench/env/bin/python", "-"],
                             input=f"BROWSER_PHASE = {phase!r}\n" + source, text=True, capture_output=True)
     if result.returncode:
-        raise RuntimeError(f"Synthetic browser fixture {phase} failed")
+        # No exception message, SQL, file paths or captured fixture values in CI.
+        # Only known Python class names plus source line numbers are diagnostic.
+        frames = re.findall(r'File "(?:[^"\n]*/)?([a-zA-Z0-9_]+\.py|<stdin>)", line (\d+)', result.stderr)
+        error = re.findall(r'^(?:[a-zA-Z_.]+\.)?([a-zA-Z]+(?:Error|Exception))(?::|$)', result.stderr, re.M)
+        location = ', '.join(f'{name}:{line}' for name, line in frames[-5:])
+        raise RuntimeError(f"Synthetic browser fixture {phase} failed ({error[-1] if error else 'unknown'} {location})")
     if phase == "prepare":
         rows = [line.removeprefix("CC_BROWSER_INPUT=") for line in result.stdout.splitlines()
                 if line.startswith("CC_BROWSER_INPUT=")]
