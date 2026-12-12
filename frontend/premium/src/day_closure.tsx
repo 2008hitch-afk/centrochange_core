@@ -184,7 +184,7 @@ export function DayClosureModal({
         allow_partial: 0
       }, true)
       if (res && res.day_closed === false && (res.remaining_pending ?? 0) > 0) {
-        feedback(`Chiusura parziale registrata: restano ${res.remaining_pending} sedute da completare.`)
+        feedback(res.remaining_pending === 1 ? 'Chiusura parziale registrata. Resta una seduta da completare.' : `Chiusura parziale registrata. Restano ${res.remaining_pending} sedute da completare.`)
       } else {
         feedback(`Chiusura giornata completata per il ${displayDate(selectedDate)}.`)
       }

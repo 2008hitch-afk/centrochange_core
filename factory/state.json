@@ -283,12 +283,12 @@
     },
     {
       "id": "QUALITY-220",
-      "title": "Qualità del prodotto Premium",
-      "outcome": "Flussi quotidiani comprensibili in italiano, leggibili con i cinque ruoli su desktop e dispositivi mobili.",
+      "title": "Qualità Premium e correzioni del collaudo Owner",
+      "outcome": "Correggere e verificare sul gestionale i difetti segnalati dall’Owner dopo il collaudo della release 68ea62e.",
       "type": "MAINTENANCE",
       "status": "ACTIVE",
-      "issue_ref": "https://github.com/2008hitch-afk/centrochange_core/issues/220",
-      "authorization_ref": "https://github.com/2008hitch-afk/centrochange_core/issues/220",
+      "issue_ref": "https://github.com/2008hitch-afk/centrochange_core/issues/222",
+      "authorization_ref": "https://github.com/2008hitch-afk/centrochange_core/issues/222",
       "dependencies": [],
       "acceptance": [
         {
@@ -323,7 +323,7 @@
         "COLLAUDO_OWNER_RESIDUO"
       ],
       "approvals": {},
-      "implementer": "Codex orchestratore, qualita_finance e flussi_operativi",
+      "implementer": "Codex orchestratore, pagamenti_fornitori e agenda_notifiche",
       "ui_impact": "YES",
       "ui_rationale": "Correzione dei percorsi e delle superfici della versione Premium esistente.",
       "ui_identity_change": "NO",

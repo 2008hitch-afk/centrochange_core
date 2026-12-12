@@ -7,6 +7,15 @@ from centrochange_core.security.guards import current_rows
 from centrochange_core.finance.guards import require_finance_manager,patient_context,require_finance,require_synthetic
 
 
+def practitioner_supplier_names(visible_suppliers):
+    """Classify existing supplier identities without exposing practitioner records."""
+    names = {name for name in visible_suppliers if name}
+    if not names:
+        return set()
+    return set(frappe.get_all('Healthcare Practitioner', filters={'supplier': ['in', list(names)]},
+                              pluck='supplier'))
+
+
 @frappe.whitelist(methods=['POST'])
 @atomic
 def map_center(center,reason,cost_center=None):

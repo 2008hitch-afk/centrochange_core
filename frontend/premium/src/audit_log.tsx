@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import dayjs from 'dayjs'
 import { type Row, call, displayDate, romeToday } from './api'
-import { type Feedback, Button, DataTable, DateInput, Field, Heading } from './ui'
+import { Disclosure, type Feedback, Button, DataTable, DateInput, Field, Heading } from './ui'
 import { auditActorName } from './display_names'
 
 const labels: Record<string, string> = {
@@ -305,18 +305,16 @@ export function AuditLog({ feedback }: { feedback: Feedback }) {
         </div>
         <h3>Motivo</h3>
         <p>{reasonName(selected)}</p>
-        <details>
-          <summary>Dettagli tecnici</summary>
+        <Disclosure summary="Dettagli tecnici">
           <p>Tipo evento: {String(selected.event_type ?? '—')}</p><p>Riferimento originale: {String(selected.reference_name ?? '—')}</p>
           <p>Autore originale: {String(selected.actor ?? '—')}</p>
           <p>Tipo riferimento: {String(selected.reference_doctype ?? '—')}</p>
           {diagnosticChanges.map(key => <p key={key}><b>{key}</b> · {JSON.stringify(before[key] ?? null)} → {JSON.stringify(after[key] ?? null)}</p>)}
-        </details>
+        </Disclosure>
         {reasonName(selected) !== String(selected.reason ?? '—') && (
-          <details>
-            <summary>Motivo originale registrato</summary>
+          <Disclosure summary="Motivo originale registrato">
             <p>{String(selected.reason)}</p>
-          </details>
+          </Disclosure>
         )}
         <h3>Cosa è cambiato</h3>
         {isSchedule && scheduleDiff ? (

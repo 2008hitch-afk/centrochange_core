@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { ArrowDownRight, ArrowUpRight, CalendarDays, ChevronLeft, ChevronRight, X } from 'lucide-react'
+import { ArrowDownRight, ArrowUpRight, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, X } from 'lucide-react'
 import { displayDate, money, romeToday, type Row } from './api'
 import { demoText } from './demo_labels'
 
@@ -8,6 +8,13 @@ export function Heading({ eyebrow, title, subtitle, action }: { eyebrow?: string
   return <div className="page-heading"><div><div className="eyebrow">{eyebrow ?? 'CENTRO CHANGE'}</div><h1>{title}</h1>{subtitle && <p>{subtitle}</p>}</div>{action && <div className="heading-action">{action}</div>}</div>
 }
 export function Button({ children, variant = 'primary', ...rest }: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'secondary' | 'ghost' | 'danger' }) { return <button {...rest} className={`button ${variant} ${rest.className ?? ''}`}>{children}</button> }
+type DisclosureProps = React.DetailsHTMLAttributes<HTMLDetailsElement> & { summary: React.ReactNode }
+export function Disclosure({ summary, children, className = '', ...props }: DisclosureProps) {
+  return <details {...props} className={`disclosure ${className}`.trim()}>
+    <summary><span className="disclosure-label">{summary}</span><ChevronDown className="disclosure-icon" size={16} aria-hidden="true" /></summary>
+    <div className="disclosure-content">{children}</div>
+  </details>
+}
 export function Chip({ children, tone = 'neutral' }: { children: React.ReactNode; tone?: 'neutral' | 'good' | 'warn' | 'bad' | 'blue' }) { return <span className={`chip ${tone}`}><span className="chip-dot" />{children}</span> }
 export function Empty({ title, detail }: { title: string; detail?: string }) { return <div className="empty-state"><div className="empty-mark" aria-hidden="true">✦</div><strong>{title}</strong>{detail && <p>{detail}</p>}</div> }
 function useDialogFocus(onClose: () => void) {

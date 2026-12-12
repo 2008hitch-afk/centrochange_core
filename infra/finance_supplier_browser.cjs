@@ -38,7 +38,7 @@ async function checkSupplier(page, { evidenceDir }) {
   const width = page.viewportSize()?.width || 1280
   await view.screenshot({path:path.join(evidenceDir,'fattura-fornitore-'+(width<600?'mobile':'desktop')+'.png'),animations:'disabled'})
   await view.getByRole('button',{name:'Chiudi',exact:true}).click()
-  await page.getByRole('tab',{name:'Configurazione',exact:true}).click()
+  await page.getByRole('tab',{name:'Impostazioni amministrative',exact:true}).click()
   await page.getByRole('button',{name:'Nuova categoria',exact:true}).click()
   const category=page.getByRole('dialog',{name:'Nuova categoria di spesa'})
   await category.getByLabel('Nome categoria').waitFor()

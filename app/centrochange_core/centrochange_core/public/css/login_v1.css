@@ -1,4 +1,11 @@
 /* Presentation fixes for pinned Frappe's native login. Authentication stays upstream. */
+body[data-path="login"] {
+  --font-stack: InterVariable, Inter, system-ui, sans-serif;
+  --tblr-font-sans-serif: var(--font-stack);
+  font-family: var(--font-stack);
+  line-height: 1.5;
+}
+body[data-path="login"] :is(button, input, select, textarea) { font-family: inherit; }
 body[data-path="login"] .page-card-head {
   display: grid;
   grid-template-columns: 2.75rem minmax(0, 1fr);

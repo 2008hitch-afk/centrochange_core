@@ -62,6 +62,8 @@ def _legacy_checks(center,professional,appointments,rule,supplier,issuer,item,ex
     frappe.db.set_value('Healthcare Practitioner',professional,'supplier',None)
     try:
         assert compensation.legacy_invoice_practitioner(exact)==professional
+        historical_row = incoming.workspace(center, search=exact)['rows']
+        assert len(historical_row)==1 and historical_row[0].issuer_kind=='practitioner'
     finally:
         frappe.db.set_value('Healthcare Practitioner',professional,'supplier',supplier)
     for i in (6,10):

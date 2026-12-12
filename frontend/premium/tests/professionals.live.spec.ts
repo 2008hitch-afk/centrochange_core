@@ -245,7 +245,7 @@ test('Account professionista: nota privata append-only e notifica personale senz
     }
     await page.goto('/premium/#Notifiche')
     await expect(page.getByRole('heading', { name: 'Notifiche', exact: true })).toBeVisible()
-    await expect(page.locator('tbody')).toContainText('Hai sedute da chiudere oggi.')
+    await expect(page.getByRole('list',{name:'Comunicazioni'})).toContainText('Chiusura')
     const personal = await api(professional, 'frappe.client.get_list', { doctype: 'Notification Log', fields: '["name","subject"]' })
     expect(personal.body.message.map((row: { name: string }) => row.name)).toContain(fixture.reminder_log)
     const foreign = await api(other, 'frappe.client.get_list', { doctype: 'Notification Log', fields: '["name","subject"]' })
@@ -270,7 +270,7 @@ test('Account professionista mobile: Agenda, disponibilità, note, report e noti
       await expect(page.getByRole('heading', { name: heading, exact: true }).first()).toBeVisible()
       expect(await page.evaluate(() => document.documentElement.scrollWidth), route).toBeLessThanOrEqual(390)
       if (route === 'Notifiche') {
-        await expect(page.locator('tbody')).toContainText('Hai sedute da chiudere oggi.')
+        await expect(page.getByRole('list',{name:'Comunicazioni'})).toContainText('Chiusura')
         const date = await page.locator('.personal-notifications tbody td:nth-child(3)').first().boundingBox()
         expect(date, 'La data della notifica deve essere visibile sullo schermo').not.toBeNull()
         expect(date!.x + date!.width, 'Colonna data tagliata su mobile').toBeLessThanOrEqual(390)

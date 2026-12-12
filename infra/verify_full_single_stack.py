@@ -42,7 +42,7 @@ APPROVED_ADDED = {
     'centrochange_core/finance/payable_source.py',
     'centrochange_core/finance/pec_adapter.py',
     'centrochange_core/finance/receipt_posting.py',
-    'centrochange_core/public/premium/style-DkguI4vW.js',
+    'centrochange_core/public/premium/style-B4Nvm-5W.js',
 }
 APPROVED_REMOVED = {
     'centrochange_core/finance/bank_trace_acceptance.py',
@@ -51,6 +51,13 @@ APPROVED_REMOVED = {
     'centrochange_core/public/premium/style-DH_FR32V.js',
 }
 REVIEWED_BACKEND_DELTAS = {
+    'centrochange_core/finance/bridge.py',
+    'centrochange_core/operations/automation.py',
+    'centrochange_core/operations/dev_acceptance.py',
+    'centrochange_core/operations/notifications.py',
+    'centrochange_core/templates/cc_web_base.html',
+    'centrochange_core/www/premium-primo-incontro.html',
+    'centrochange_core/www/primo_incontro.html',
     'centrochange_core/catalog.py',
     'centrochange_core/centro_change_core/doctype/cc_compensation_rule/cc_compensation_rule.json',
     'centrochange_core/centro_change_core/doctype/cc_finance_settings/cc_finance_settings.json',

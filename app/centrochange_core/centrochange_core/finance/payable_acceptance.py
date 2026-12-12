@@ -111,6 +111,8 @@ def checks(fixture):
         assert frappe.db.get_value('Supplier',existing,'tax_id')==tag, 'Isolated supplier fixture name required'
     supplier=incoming.create_supplier(doc.name,group,reason)['supplier']
     assert incoming.create_supplier(doc.name,group,reason)['supplier']==supplier
+    source_rows = incoming.workspace(center, search=data['invoice_number'])['rows']
+    assert next(row for row in source_rows if row.name == doc.name).issuer_kind == 'external'
     expense=frappe.db.get_value('Company',company,'default_expense_account')
     parent=frappe.db.get_value('Account',expense,'parent_account')
     category=incoming.create_expense_category(center,tag+' categoria',parent,reason)['name']

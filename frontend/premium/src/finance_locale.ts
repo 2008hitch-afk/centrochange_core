@@ -23,7 +23,7 @@ const labels: Record<string, string> = {
 
 const values: Record<string, string> = {
   'Incoming Invoice Review':'Fattura ricevuta da verificare', 'Professional Expectation Review':'Compenso da verificare',
-  'Professional Invoice Difference':'Differenza sulla fattura del professionista', 'Professional Supplier Mapping':'Collegamento del professionista al fornitore',
+  'Professional Invoice Difference':'Differenza sulla fattura del professionista', 'Professional Supplier Mapping':'Scheda amministrativa del professionista da attivare',
   'In Progress':'In lavorazione', Deferred:'Rinviata', Assigned:'Assegnata',
   Receive: 'Incasso', Pay: 'Pagamento', 'Internal Transfer': 'Giroconto',
   Draft: 'Bozza', Submitted: 'Confermato', Cancelled: 'Annullato',
