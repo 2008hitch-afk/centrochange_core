@@ -519,3 +519,9 @@
 .settings-choices input,.settings-check input,.settings-flags input { width:16px; height:16px; margin:0 }
 .settings-hours-row { display:grid; grid-template-columns:minmax(0,1.3fr) repeat(2,minmax(0,1fr)) auto; gap:6px; align-items:end; margin-bottom:8px }
 .settings-hours-row input,.settings-hours-row select { width:100%; min-width:0 }
+
+.rbc-day-slot .day-available-slot { position:relative }
+.rbc-day-slot .day-slot-control { position:absolute; z-index:3; right:1px; bottom:1px; width:auto; max-width:100%; min-height:0; height:22px; padding:0 4px; border:1px solid #d2e7f8; border-radius:6px; background:#f2f9ff; color:#245d86; font:inherit; font-size:10px; font-weight:600; line-height:1.2; cursor:pointer }
+.day-slot-control:focus-visible { outline:2px solid #2787ca; outline-offset:1px }
+.booking-assignment { margin:12px 0 }
+.booking-assignment p { margin:0 }

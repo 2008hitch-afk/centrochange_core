@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 import os
 import subprocess
-import sys
+import shutil
 import test_audit09_isolated_clone as clone
 
 if os.environ.get("GITHUB_ACTIONS") != "true" or not os.environ.get("RUNNER_TEMP"):
@@ -55,7 +55,47 @@ def check_scheduler_log(expected):
         raise RuntimeError("Historical scheduler log changed during the release rehearsal")
 
 
-def business_state():
+def container_python(script):
+    return clone.run_cmd(["docker", "exec", "-i", "-w", "/home/frappe/frappe-bench",
+                          clone.BACKEND_CONTAINER, "/home/frappe/frappe-bench/env/bin/python", "-"],
+                         input_str=Path(__file__).with_name(script).read_text())
+
+
+def browser_fixture(phase):
+    # The prepare output carries generated synthetic credentials. Avoid run_cmd's error logging.
+    source = Path(__file__).with_name("client_adjustments_browser_fixture.py").read_text()
+    result = subprocess.run(["docker", "exec", "-i", "-w", "/home/frappe/frappe-bench",
+                             clone.BACKEND_CONTAINER, "/home/frappe/frappe-bench/env/bin/python", "-"],
+                            input=f"BROWSER_PHASE = {phase!r}\n" + source, text=True, capture_output=True)
+    if result.returncode:
+        raise RuntimeError(f"Synthetic browser fixture {phase} failed")
+    if phase == "prepare":
+        rows = [line.removeprefix("CC_BROWSER_INPUT=") for line in result.stdout.splitlines()
+                if line.startswith("CC_BROWSER_INPUT=")]
+        if len(rows) != 1:
+            raise RuntimeError("Missing or ambiguous private fixture")
+        return json.dumps(json.loads(rows[0]))
+
+
+def real_browser():
+    browser = str(Path(__file__).with_name("client_adjustments_browser.cjs"))
+    required = (os.environ.get("CC_REQUIRE_ADJUSTMENTS_BROWSER") == "1"
+                or (os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+                    and os.environ.get("GITHUB_REPOSITORY") == "2008hitch-afk/centrochange_core"))
+    node = shutil.which("node")
+    status = subprocess.run([node, browser, "--prerequisites"]).returncode if node else 77
+    if status == 77 and not required:
+        print("SKIP browser on private runner: missing Chromium or its Node dependencies")
+        return False
+    if status != 0:
+        raise RuntimeError("Real browser prerequisites failed")
+    subprocess.run([node, browser], input=browser_fixture("prepare"), text=True, check=True, timeout=360)
+    browser_fixture("verify")
+    print("PASS guest address persisted on Patient, single free 20-minute booking and confirmation")
+    return True
+
+
+def business_state(browser_ran):
     probe = """import hashlib,json,frappe
 from pathlib import Path
 frappe.init('centrochange.local', sites_path='/home/frappe/frappe-bench/sites')
@@ -63,7 +103,9 @@ frappe.connect(set_admin_as_user=False)
 assert frappe.conf.get('cc_synthetic_dev') == 1
 fingerprint = hashlib.sha256()
 counts = {}
-for doctype in ('Patient','Customer','Healthcare Practitioner','Patient Appointment','CC Operational Receipt','CC Economic Source Link'):
+for doctype in ('Patient','Customer','Healthcare Practitioner','Patient Appointment','CC Operational Receipt',
+                'CC Economic Source Link','CC Patient Package','CC Package Ledger','Sales Invoice','Sales Invoice Item',
+                'Purchase Invoice','Payment Entry','GL Entry','CC Private Note','CC Booking Confirmation'):
     rows = frappe.db.sql(f'SELECT * FROM `tab{doctype}` ORDER BY name')
     counts[doctype] = len(rows)
     fingerprint.update(json.dumps(rows, default=str).encode())
@@ -75,8 +117,10 @@ for route in ('Marco', 'Francesca'):
     assert director and director.endswith('@presentation.example.invalid')
     bookings = frappe.get_all('Patient Appointment',
         filters={'practitioner': practitioner, 'cc_public_payload_hash': ['is', 'set']},
-        fields=['name', 'cc_center', 'appointment_date'], order_by='name')
-    assert len(bookings) == 2, 'Expected both post-migration public booking modes for each director'
+        fields=['name', 'cc_center', 'appointment_date', 'appointment_type'], order_by='name')
+    assert len(bookings) == 2 + int(browser_ran and route == 'Marco'), 'Unexpected public booking count'
+    modes = frappe.conf.get('cc_public_first_meeting_types')
+    assert {modes['sede'], modes['online']} == {b.appointment_type for b in bookings}, 'Public booking mode missing'
     frappe.set_user(director)
     assert 'CC Manager' in frappe.get_roles()
     for booking in bookings:
@@ -87,7 +131,7 @@ print(json.dumps([counts, fingerprint.hexdigest(), hashlib.sha256(path.read_byte
 """
     return json.loads(clone.run_cmd(["docker", "exec", "-i", "-w", "/home/frappe/frappe-bench/sites",
                                      clone.BACKEND_CONTAINER,
-                                     "/home/frappe/frappe-bench/env/bin/python", "-"], input_str=probe))
+                                     "/home/frappe/frappe-bench/env/bin/python", "-"], input_str=f"browser_ran = {browser_ran!r}\n" + probe))
 
 
 
@@ -117,19 +161,20 @@ try:
     # Explicit flags prevent the destructive booking acceptance on shared sites.
     bench("set-config", "cc_director_clone_test", "1")
     bench("set-config", "cc_director_clone_ci", "1")
-    director_test = Path(__file__).with_name('director_clone_acceptance.py').read_text()
-    print(clone.run_cmd(["docker", "exec", "-i", "-w", "/home/frappe/frappe-bench",
-                         clone.BACKEND_CONTAINER, "/home/frappe/frappe-bench/env/bin/python", "-"],
-                        input_str=director_test))
+    print(container_python("director_clone_acceptance.py"))
+    print(bench("execute", "centrochange_core.uat.service_settings_acceptance.run"))
+    print(container_python("client_adjustments_agenda_acceptance.py"))
+    print(container_python("client_adjustments_finance_acceptance.py"))
+    browser_ran = real_browser()
     clone.run_cmd(["docker", "exec", clone.BACKEND_CONTAINER, "sh", "-ec",
                    "printf '%s' synthetic-post-release > sites/centrochange.local/private/files/cc207-commit-proof.txt"])
-    expected = business_state()
+    expected = business_state(browser_ran)
     if expected[0]["Patient"] < 19 or expected[0]["Patient Appointment"] < 35 or expected[0]["CC Operational Receipt"] < 10:
         raise RuntimeError("Missing post-migration synthetic business data")
     switch_backend(previous)
     check_scheduler_log(scheduler_log)
     clone.start_http(previous, [], [], required=True)
-    if business_state() != expected:
+    if business_state(browser_ran) != expected:
         raise RuntimeError("Post-migration business records or file changed on application rollback")
     print("PASS synthetic application rollback with post-migration data on the same DB and Site")
 finally:

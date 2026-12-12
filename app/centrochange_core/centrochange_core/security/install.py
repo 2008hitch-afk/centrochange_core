@@ -46,6 +46,7 @@ def configure():
 		"insert_after": "company",
 	}, *[{"fieldname":name,"label":label,"fieldtype":kind,**extra,"read_only":1,"no_copy":1}
 		for name,label,kind,extra in [
+			("cc_assignment_requested","Assegnazione richiesta alla prenotazione","Check",{"default":"0","hidden":1}),
 			("cc_booking_key","Booking Key","Data",{"unique":1}),
 			("cc_public_payload_hash","Public Payload Hash","Data",{}),
 			("cc_booking_date","Booking Date","Date",{}),

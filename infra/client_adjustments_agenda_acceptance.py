@@ -111,7 +111,17 @@ def run():
 
     # Add a second assignment without withdrawing the first. Replace only the
     # selected second-location assignment and preserve a patient's other grants.
-    set_assignment(patient, other, second, 1, reason)
+    assigned_day = date + timedelta(days=21)
+    args = (patient, second, other, internal, assigned_day, '09:15', 'qa211-book-assign', reason)
+    assigned = book(*args, assign_patient=1)
+    assert book(*args, assign_patient=1)['replay']
+    denied(lambda: book(*args), (frappe.ValidationError,))
+    frappe.set_user(second_user)
+    assert assigned['name'] in {row.name for row in agenda(other, assigned_day, assigned_day)['appointments']}
+    assert patient_detail(other, patient)['name'] == patient
+    denied(lambda: frappe.get_doc('CC Private Note', private).check_permission('read'))
+    denied(lambda: book(*args, assign_patient=1))
+    frappe.set_user(secretary)
     assert frappe.db.exists('CC Patient Assignment', {'patient': patient, 'center': center, 'practitioner': first, 'active': 1})
     reassign(patient, other, second, first, reason)
     for location in (center, other):

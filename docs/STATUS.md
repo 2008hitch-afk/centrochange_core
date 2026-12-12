@@ -2,7 +2,7 @@
 
 ## Adeguamenti cliente
 
-La [Issue #211](https://github.com/2008hitch-afk/centrochange_core/issues/211) coordina la candidata multisede, i collaudi e la ricevuta di rilascio. Il punto di partenza verificato è `f7f4d39` su main e `79d5856` in UAT. L’accettazione finale dell’interfaccia spetta all’Owner.
+La [Issue #211](https://github.com/2008hitch-afk/centrochange_core/issues/211) coordina la candidata multisede, i collaudi e la ricevuta di rilascio. Il punto di partenza verificato è `f7f4d39` su main e `79d5856` in UAT. Il collaudo comprende prenotazioni con e senza assegnazione esplicita, tariffe 39/44, filtri, apertura e sovrapposizioni tra sedi, slot a minuti non tondi e indirizzo Guest. Gli esiti per SHA, la review e l’identità installata sono tracciati nella stessa Issue. L’accettazione finale dell’interfaccia spetta all’Owner.
 
 ## Baseline pre-consegna
 

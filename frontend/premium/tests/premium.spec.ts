@@ -833,6 +833,65 @@ test('211 agenda multisede mantiene colori, geometria e contesto di ogni slot',a
   expect(await daily.evaluate(colors)).toBe('rgb(220, 117, 164)')
 })
 
+test('211 giorno offre gli inizi effettivi anche fra due tacche o fuori 07–21', async ({page}) => {
+  await mockApi(page)
+  const times = ['06:35','09:00','09:15','09:20','09:40','22:12']
+  const slots = times.map(appointment_time => ({center:boot.center,practitioner:'PR-001',appointment_date:today,appointment_time,services:['SERV-001']}))
+  await page.route('**/api/method/centrochange_core.operations.workspace.agenda_slots*',route=>route.fulfill({json:{message:{slots}}}))
+  await page.goto('./#Agenda')
+  await page.getByRole('button',{name:'Giorno',exact:true}).click()
+  const picker = page.getByRole('combobox',{name:/Orari prenotabili dalle 09:00/})
+  await expect(picker.locator('option:not(:disabled)')).toHaveText(['09:00','09:15','09:20'])
+  const dialog = page.getByRole('dialog',{name:'Nuova prenotazione'})
+  for(const clock of ['09:15','09:20']) {
+    await picker.selectOption(clock)
+    await expect(dialog.getByLabel(/^Ora/)).toHaveValue(clock)
+    await dialog.getByRole('button',{name:'Chiudi'}).click()
+  }
+  for(const clock of ['06:35','09:40','22:12']) {
+    await page.getByRole('button',{name:new RegExp('Prenota alle '+clock)}).click()
+    await expect(dialog.getByLabel(/^Ora/)).toHaveValue(clock)
+    await dialog.getByRole('button',{name:'Chiudi'}).click()
+  }
+  await expect(page.getByRole('button',{name:/Prenota alle 09:30/})).toHaveCount(0)
+})
+
+test('211 l’assegnazione simultanea è esplicita nella prenotazione Full Access', async ({page}) => {
+  const writes:{method:string;body:Record<string,unknown>;headers:Record<string,string>}[]=[]
+  await mockApi(page,writes)
+  await page.goto('./#Agenda')
+  const book=page.getByRole('button',{name:'Nuova prenotazione',exact:true})
+  const dialog=page.getByRole('dialog',{name:'Nuova prenotazione'})
+  const consent=dialog.getByRole('checkbox',{name:'Assegna il paziente a questo professionista'})
+  const made=()=>writes.filter(w=>w.method.endsWith('scheduling.booking.book'))
+  await book.click()
+  await expect(consent).not.toBeChecked()
+  await dialog.getByRole('button',{name:'Conferma prenotazione'}).click()
+  await expect.poll(()=>made().length).toBe(1)
+  expect(made()[0].body).not.toHaveProperty('assign_patient')
+  await book.click()
+  await consent.check()
+  await dialog.getByRole('button',{name:'Cancella paziente'}).click()
+  await expect(consent).not.toBeChecked()
+  await chooseCombo(dialog,'Paziente','PAT-001')
+  await consent.check()
+  await dialog.getByRole('button',{name:'Conferma prenotazione'}).click()
+  await expect.poll(()=>made().length).toBe(2)
+  expect(made()[1].body).toMatchObject({assign_patient:1,patient:'PAT-001',practitioner:'PR-001',center:boot.center})
+})
+
+test('211 il professionista prenota senza comandi di assegnazione', async ({page})=>{
+  const writes:{method:string;body:Record<string,unknown>;headers:Record<string,string>}[]=[]
+  await mockApi(page,writes,false,{}, {roles:['CC Professional']})
+  await page.goto('./#Agenda')
+  await page.getByRole('button',{name:'Nuova prenotazione',exact:true}).click()
+  const dialog=page.getByRole('dialog',{name:'Nuova prenotazione'})
+  await expect(dialog.getByRole('checkbox',{name:'Assegna il paziente a questo professionista'})).toHaveCount(0)
+  await dialog.getByRole('button',{name:'Conferma prenotazione'}).click()
+  await expect.poll(()=>writes.some(w=>w.method.endsWith('scheduling.booking.book'))).toBe(true)
+  expect(writes.find(w=>w.method.endsWith('scheduling.booking.book'))!.body).not.toHaveProperty('assign_patient')
+})
+
 test('211 direzione configura catalogo e sede con contratti versionati',async({page},info)=>{
   const requests:{name:string;payload:Record<string,unknown>}[]=[]
   await mockApi(page)
@@ -1787,6 +1846,7 @@ test('AUDIT-11 guest sceglie modalità, Direttore, slot 20 minuti gratuiti e pre
   await page.getByRole('textbox', { name: 'Cognome' }).fill('Test')
   await page.getByRole('textbox', { name: 'Email' }).fill('ada@example.invalid')
   await expect(page.getByLabel(/sesso|genere/i)).toHaveCount(0)
+  await expect(page.getByRole('checkbox', {name:'Assegna il paziente a questo professionista'})).toHaveCount(0)
   await expect(page.getByRole('textbox', { name: 'CAP' })).not.toHaveAttribute('required')
   await page.getByRole('textbox', { name: 'Comune' }).fill('Comune di prova')
   await page.screenshot({path: 'test-results/' + testInfo.project.name + '-guest-address.png', fullPage:true})
@@ -1798,6 +1858,7 @@ test('AUDIT-11 guest sceglie modalità, Direttore, slot 20 minuti gratuiti e pre
   expect(booking.body).toMatchObject({ mode: 'online', route: 'Francesca', appointment_date: today })
   expect(booking.body.city).toBe('Comune di prova')
   expect(booking.body).not.toHaveProperty('sex')
+  expect(booking.body).not.toHaveProperty('assign_patient')
   expect(booking.body).not.toHaveProperty('patient')
   expect(booking.body).not.toHaveProperty('appointment_type')
   expect(booking.body).not.toHaveProperty('price')
