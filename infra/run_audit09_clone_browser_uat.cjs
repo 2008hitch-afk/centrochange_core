@@ -121,16 +121,20 @@ print(json.dumps({
     const preview = page.locator('iframe.document-preview');
     await preview.waitFor();
     const html = await preview.getAttribute('srcdoc');
-    assert.ok(html.includes('Righe del documento') && html.includes('Importi'));
-    const metrics = await preview.evaluate(frame => {
-      const d = frame.contentDocument, table = d.querySelector('table.lines');
+    const isSales = kind === 'sales';
+    const selector = isSales ? 'table.table-bordered' : 'table.lines';
+    const headers = isSales ? 5 : 6;
+    assert.ok((isSales ? ['documento di test', 'Prestazione', 'Importo'] : ['Righe del documento', 'Importi'])
+      .every(label => html.includes(label)));
+    const metrics = await preview.evaluate((frame, selector) => {
+      const d = frame.contentDocument, table = d.querySelector(selector);
       const root = d.documentElement, cells = [...table.querySelectorAll('thead th')];
       const clip = frame.parentElement;
       return { frame: frame.clientWidth, document: root.clientWidth, scroll: root.scrollWidth,
         headers: cells.length, right: Math.max(...cells.map(c => c.getBoundingClientRect().right)),
         outerWidth: clip.clientWidth, outerScroll: clip.scrollWidth };
-    });
-    assert.strictEqual(metrics.headers, 6);
+    }, selector);
+    assert.strictEqual(metrics.headers, headers);
     assert.ok(metrics.frame >= 790 && metrics.scroll <= metrics.document + 1 && metrics.right <= metrics.document + 1,
       `${kind} ${viewport}: preview columns clipped: ${JSON.stringify(metrics)}`);
     if (viewport === 'mobile') {
@@ -143,10 +147,10 @@ print(json.dumps({
     try {
       await printPage.setContent(html, { waitUntil: 'load' });
       await printPage.emulateMedia({ media: 'print' });
-      const layout = await printPage.locator('table.lines').evaluate(table => {
+      const layout = await printPage.locator(selector).evaluate(table => {
         const r = table.getBoundingClientRect(); return { right: r.right, width: document.documentElement.clientWidth, headers: table.querySelectorAll('th').length };
       });
-      assert.strictEqual(layout.headers, 6); assert.ok(layout.right <= layout.width + 1, 'A4 print table overflows');
+      assert.strictEqual(layout.headers, headers); assert.ok(layout.right <= layout.width + 1, 'A4 print table overflows');
       const pdf = await printPage.pdf({ format: 'A4', printBackground: true, preferCSSPageSize: true });
       assert.ok(pdf.subarray(0, 5).toString() === '%PDF-');
       const box = pdf.toString('latin1').match(/\/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)\s*\]/);
@@ -154,7 +158,7 @@ print(json.dumps({
       fs.writeFileSync(path.join(ARTIFACT_DIR, `audit09-a4-${kind}-${viewport}.pdf`), pdf);
       // Stress the same server-rendered template with repeated synthetic rows;
       // this exercises pagination without changing any Frappe document.
-      await printPage.locator('table.lines tbody').evaluate(body => {
+      await printPage.locator(selector + ' tbody').evaluate(body => {
         const first = body.querySelector('tr'); for (let i = 0; i < 80; i++) body.append(first.cloneNode(true));
       });
       const multi = await printPage.pdf({ format: 'A4', printBackground: true, preferCSSPageSize: true });
@@ -216,7 +220,7 @@ print(json.dumps({
       ['Articoli', 'item'], ['Tariffe', 'price'], ['Tipi seduta', 'appointment-type'],
       ['Servizi del centro', 'center-service'], ['Modelli pacchetto', 'package-template'],
       ['Fatture pazienti', 'sales-invoice'], ['Fatture professionisti', 'purchase-invoice'],
-      ['Pagamenti', 'payment-entry'], ['Movimenti bancari', 'bank-transaction']
+      ['Pagamenti', 'payment-entry']
     ];
     for (const [width, height, viewport] of [[1440, 900, 'desktop'], [390, 844, 'mobile']]) {
       const context = await createContext(env.manager, width, height);

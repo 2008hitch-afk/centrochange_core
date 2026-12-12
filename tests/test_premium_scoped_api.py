@@ -326,7 +326,12 @@ class ScopedApiTest(unittest.TestCase):
             detail = documents.detail('A', 'Sales Invoice', 'INV-A')
             self.assertEqual(detail['items'][0]['qty'], 2)
             self.assertEqual(detail['taxes'][0]['tax_amount'], 15.84)
-            html = documents.preview('A', 'Sales Invoice', 'INV-A')['html']
+            # The real native Jinja renderer and the PDF are exercised by
+            # patient_billing_acceptance.concurrent_http on the disposable Site.
+            with patch.object(documents, '_test_invoice_html', return_value='<h2>Fattura di prova</h2>') as render:
+                self.assertEqual(documents.preview('A', 'Sales Invoice', 'INV-A')['html'], '<h2>Fattura di prova</h2>')
+                render.assert_called_once_with(self.db.doc)
+            html = documents._html({**detail, 'doctype':'Purchase Invoice'})
             self.assertIn('87,84 EUR', html)
             self.assertIn('Servizio &amp; assistenza', html)
             self.assertNotIn('Cliente <prova>', html)

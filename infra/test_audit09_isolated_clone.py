@@ -7,7 +7,7 @@ Guarantees:
 - Standalone synthetic Frappe/MariaDB site bootstrapped from scratch via bench new-site + dev_bootstrap.setup() + uat.demo.seed().
 - All candidate app code mounted read-only into the isolated backend and frontend.
 - Scenarios validated:
-  1. CC-EXT-021: Server-side search & pagination across all 11 archives (Patient, Practitioner, Item, Item Price, Appointment Type, Center Service, Package Template, Sales Invoice, Purchase Invoice, Payment Entry, Bank Transaction), including >500 matching rows and pagination beyond page 1 on Sales Invoice, Purchase Invoice, and Bank Transaction.
+  1. CC-EXT-021: Server-side search & pagination across the 10 active archives (Patient, Practitioner, Item, Item Price, Appointment Type, Center Service, Package Template, Sales Invoice, Purchase Invoice, and Payment Entry), including >500 matching rows and pagination beyond page 1 on Sales Invoice and Purchase Invoice.
   2. CC-EXT-008 & CC-EXT-009: Scoped updates for Patient and Practitioner with idempotency, versioning, and audit logging.
   3. CC-EXT-010: Scoped catalog creation & updates (Item Price, Appointment Type, Center Service, Package Template) and rejection of unauthorized standalone creates (CC-EXT-023).
   4. CC-EXT-011 & CC-EXT-022: Finance projections read-only enforcement, docstatus mapping (Bozza/Confermata/Annullata), 366-day limit, and allocation prohibition (CC-EXT-024).
@@ -452,7 +452,7 @@ try:
     service_search = catalog.records(center=center, kind='CC Center Service', limit=20, offset=0, search='Centro')
     assert isinstance(service_search['rows'], list)
 
-    # Verify Finance server-side searches & pagination >500 rows on Sales Invoice, Purchase Invoice, Bank Transaction
+    # Verify Finance server-side searches & pagination >500 rows on Sales Invoice and Purchase Invoice
     frappe.set_user('Administrator')
     all_branches = frappe.get_all('Branch', fields=['name'])
     other_center = next((b.name for b in all_branches if b.name != center), 'CC-SYNTH-OTHER')
@@ -468,11 +468,6 @@ try:
             "VALUES (%s, %s, %s, 'Administrator', 'Administrator', 1, 0, %s, '2026-10-28', 50.0, 0.0, 'EUR', %s)",
             (f'CC9-PINV-{i:04d}', now_str, f'2026-10-28 12:{(i // 60) % 60:02d}:{i % 60:02d}', f'CC9-SUP-{i:04d}', center)
         )
-        frappe.db.sql(
-            "INSERT INTO `tabBank Transaction` (`name`, `creation`, `modified`, `modified_by`, `owner`, `docstatus`, `idx`, `date`, `deposit`, `withdrawal`, `unallocated_amount`, `reference_number`, `cc_center`) "
-            "VALUES (%s, %s, %s, 'Administrator', 'Administrator', 1, 0, '2026-10-28', 100.0, 0.0, 0.0, %s, %s)",
-            (f'CC9-BTX-{i:04d}', now_str, f'2026-10-28 12:{(i // 60) % 60:02d}:{i % 60:02d}', f'CC9-REF-{i:04d}', center)
-        )
     # Cross-center rows that must never leak into `center` queries
     frappe.db.sql(
         "INSERT INTO `tabSales Invoice` (`name`, `creation`, `modified`, `modified_by`, `owner`, `docstatus`, `idx`, `customer`, `posting_date`, `grand_total`, `outstanding_amount`, `currency`, `cc_center`) "
@@ -484,15 +479,10 @@ try:
         "VALUES ('CC9-PINV-OTHER', %s, %s, 'Administrator', 'Administrator', 1, 0, 'CC9-SUP-0520', '2026-10-28', 50.0, 0.0, 'EUR', %s)",
         (now_str, now_str, other_center)
     )
-    frappe.db.sql(
-        "INSERT INTO `tabBank Transaction` (`name`, `creation`, `modified`, `modified_by`, `owner`, `docstatus`, `idx`, `date`, `deposit`, `withdrawal`, `unallocated_amount`, `reference_number`, `cc_center`) "
-        "VALUES ('CC9-BTX-OTHER', %s, %s, 'Administrator', 'Administrator', 1, 0, '2026-10-28', 100.0, 0.0, 0.0, 'CC9-REF-0520', %s)",
-        (now_str, now_str, other_center)
-    )
     frappe.db.commit()
 
     frappe.set_user(manager_user)
-    for dt, prefix in [('Sales Invoice', 'CC9-SINV-'), ('Purchase Invoice', 'CC9-PINV-'), ('Bank Transaction', 'CC9-BTX-')]:
+    for dt, prefix in [('Sales Invoice', 'CC9-SINV-'), ('Purchase Invoice', 'CC9-PINV-')]:
         # Page 1 (limit=100, offset=0) over >500 matching rows succeeds and indicates has_more=True
         fin_p1 = reporting.records(center=center, doctype=dt, search='', limit=100, offset=0)
         assert isinstance(fin_p1, dict), f"Expected paginated dict for {dt}, got {type(fin_p1)}"
@@ -514,7 +504,12 @@ try:
     frappe.set_user('Administrator')
     frappe.db.sql("DELETE FROM `tabSales Invoice` WHERE `name` LIKE 'CC9-SINV-%'")
     frappe.db.sql("DELETE FROM `tabPurchase Invoice` WHERE `name` LIKE 'CC9-PINV-%'")
-    frappe.db.sql("DELETE FROM `tabBank Transaction` WHERE `name` LIKE 'CC9-BTX-%'")
+    try:
+        reporting.records(center=center, doctype='Bank Transaction', limit=50)
+    except frappe.ValidationError:
+        pass
+    else:
+        raise AssertionError('The retired bank archive is exposed through Premium')
     frappe.db.commit()
 
     frappe.set_user(manager_user)
@@ -526,14 +521,13 @@ try:
 
     test_results['scenario_1_server_side_search_and_pagination'] = 'PASS'
 
-    # Eleven real list/detail contracts on the standalone synthetic Frappe site.
-    # Financial invoice/bank drawers are approved read-only projections, not
-    # complete native accounting forms.
+    # Ten active list/detail contracts on the standalone synthetic Frappe site.
+    # Financial drawers use the scoped read-only projection.
     frappe.set_user(manager_user)
     verified_archives = []
     for kind in ('Patient', 'Healthcare Practitioner', 'Item', 'Item Price',
                  'Appointment Type', 'CC Center Service', 'CC Package Template',
-                 'Sales Invoice', 'Purchase Invoice', 'Payment Entry', 'Bank Transaction'):
+                 'Sales Invoice', 'Purchase Invoice', 'Payment Entry'):
         if kind == 'Patient':
             listing = profiles.patients(center=center, limit=50, offset=0)
             first = listing['rows'][0]
@@ -569,8 +563,8 @@ try:
             found = reporting.records(center=center, doctype=kind, search=needle, limit=50)
         assert any(row['name'] == first['name'] for row in found['rows']), f'{kind}: server-side search did not find its scoped row'
         verified_archives.append(kind)
-    assert len(verified_archives) == 11
-    test_results['scenario_1b_eleven_archive_lists_and_details'] = {'status': 'PASS', 'count': len(verified_archives)}
+    assert len(verified_archives) == 10
+    test_results['scenario_1b_active_archive_lists_and_details'] = {'status': 'PASS', 'count': len(verified_archives)}
 
     # -------------------------------------------------------------
     # Scenario 2 (CC-EXT-008, CC-EXT-009, CC-EXT-010): Scoped Updates & Creates
@@ -802,7 +796,10 @@ try:
         assert len(prev['html']) > 0, "Document preview HTML must not be empty"
         assert prev['format'] == 'Centro Change'
         assert '<html lang="it">' in prev['html']
-        assert 'Data' in prev['html'] and 'Confermato' in prev['html']
+        if printable == 'Sales Invoice':
+            assert all(value in prev['html'] for value in (native.name, 'documento di test', 'Intestatario', 'Prestazione', 'Totale', 'Residuo'))
+        else:
+            assert 'Data' in prev['html'] and 'Confermato' in prev['html']
         assert 'cc_center' not in prev['html'] and 'request_key' not in prev['html']
 
     # A cancelled synthetic pagination record remains readable but cannot print.

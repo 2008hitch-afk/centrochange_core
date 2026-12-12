@@ -1,6 +1,6 @@
 import { call, finance, ops, recentPaymentStart, requestKey, romeToday, type Row } from './api'
 
-export type ArchiveKind = 'Patient' | 'Healthcare Practitioner' | 'Item' | 'Item Price' | 'Appointment Type' | 'CC Center Service' | 'CC Package Template' | 'Sales Invoice' | 'Purchase Invoice' | 'Payment Entry' | 'Bank Transaction'
+export type ArchiveKind = 'Patient' | 'Healthcare Practitioner' | 'Item' | 'Item Price' | 'Appointment Type' | 'CC Center Service' | 'CC Package Template' | 'Sales Invoice' | 'Purchase Invoice' | 'Payment Entry'
 export type ArchiveRecord = Row & { name: string; modified?: string }
 export type PatientProfile = ArchiveRecord & { patient_name: string; first_name: string; last_name?: string; email?: string; modified: string }
 export type PractitionerProfile = ArchiveRecord & { practitioner_name: string; first_name: string; last_name?: string; user_id: string; status: string; modified: string }
@@ -27,7 +27,7 @@ export type FinanceDocument = ArchiveRecord & {
 
 const catalogKinds: ArchiveKind[] = ['Item', 'Item Price', 'Appointment Type', 'CC Center Service', 'CC Package Template']
 export const editableKinds: ArchiveKind[] = ['Patient', 'Healthcare Practitioner', ...catalogKinds]
-export const financeKinds: ArchiveKind[] = ['Sales Invoice', 'Purchase Invoice', 'Payment Entry', 'Bank Transaction']
+export const financeKinds: ArchiveKind[] = ['Sales Invoice', 'Purchase Invoice', 'Payment Entry']
 export const creatableKinds: ArchiveKind[] = ['Item Price', 'Appointment Type', 'CC Center Service', 'CC Package Template']
 
 export async function listArchive(center: string, kind: ArchiveKind, offset = 0, interval?: { start: string; end: string }, search = ''): Promise<ArchivePage> {

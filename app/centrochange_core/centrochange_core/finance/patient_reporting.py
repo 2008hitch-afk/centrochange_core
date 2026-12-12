@@ -19,8 +19,8 @@ def _groups(center):
         key=p.customer or 'patient:'+p.name
         groups.setdefault(key,{'key':key,'customer':p.customer,'patients':[]})['patients'].append({'name':p.name,'label':p.patient_name,'active':p.name in assigned})
     customers={r.customer for r in sources if r.customer}
-    customers.update(current_rows('Sales Invoice',{'cc_center':center},pluck='customer'))
-    customers.update(current_rows('Payment Entry',{'cc_center':center,'party_type':'Customer'},pluck='party'))
+    customers.update(row.customer for row in _bounded('Sales Invoice',{'cc_center':center},['customer']))
+    customers.update(row.party for row in _bounded('Payment Entry',{'cc_center':center,'party_type':'Customer'},['party']))
     for customer in customers:
         if customer:groups.setdefault(customer,{'key':customer,'customer':customer,'patients':[]})
     if len(groups)>500:frappe.throw('Riduci la ricerca: ci sono oltre 500 soggetti fiscali.')
@@ -175,3 +175,25 @@ def patient_export(center,start,end,key=None,patient=None,payment_state=None,cus
         for row in data['open_invoices']:write(['Residuo',row['name'],date_it(row['posting_date']),row['customer'],row['outstanding_amount'],row['currency'],date_it(row['original_due_date']),date_it(row['effective_due_date']),''])
         for row in data['overdue_invoices']:write(['Scaduto',row['name'],date_it(row['posting_date']),row['customer'],row['outstanding_amount'],row['currency'],date_it(row['original_due_date']),date_it(row['effective_due_date']),''])
     frappe.response.update({'type':'download','filename':'patient-customer-report.csv','filecontent':output.getvalue(),'content_type':'text/csv; charset=utf-8'})
+
+
+@frappe.whitelist(methods=['GET'])
+def payment_patients(center, query=''):
+    """Financial patient selector for receipts, including authorized historical positions."""
+    from centrochange_core.finance.guards import allowed, require_finance
+    from centrochange_core.security.guards import is_manager
+    require_finance(center)
+    if not allowed(write=True):
+        frappe.throw('La ricerca degli incassi richiede accesso operativo.', frappe.PermissionError)
+    if not isinstance(query,str) or len(query)>120:
+        frappe.throw('La ricerca supera la lunghezza consentita.')
+    query=query.strip()
+    filters={}
+    if not is_manager():
+        from centrochange_core.security.guards import current_rows
+        patients=current_rows('CC Patient Assignment',{'center':center,'active':1},pluck='patient')
+        filters['name']=['in',patients or ['']]
+    match=['like','%'+query.replace('\\','\\\\').replace('%','\\%').replace('_','\\_')+'%']
+    return {'patients':frappe.get_all('Patient',filters=filters,
+        or_filters={'name':match,'patient_name':match},fields=['name','patient_name'],
+        order_by='patient_name, name',limit_page_length=50)}

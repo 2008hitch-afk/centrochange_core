@@ -16,6 +16,9 @@ def protected(doc,method=None):
         frappe.throw('L’identità della condizione amministrativa non può cambiare.',frappe.PermissionError)
 
 
+RETIRED_CONDITIONS=('Unresolved Bank Movement','Overdue Payment','SDI Fiscal Review','TS Fiscal Review')
+
+
 def _at():return now_utc().replace(tzinfo=None)
 
 def _conditions(center):
@@ -25,14 +28,7 @@ def _conditions(center):
         out[key]={'center':center,'exception_type':kind,'reference_doctype':dt,'reference_name':name,
             'condition_key':key,'condition_hash':sha256(serialize(value).encode()).hexdigest(),'condition_details':serialize(value)}
     for row in current_rows('CC Incoming Invoice',{'center':center},fields=['name','state','problem']):
-        if row.state not in ('Submitted','Cancelled'):add('Incoming Invoice Review','CC Incoming Invoice',row.name,[row.state,row.problem])
-    for row in current_rows('Bank Transaction',{'cc_center':center,'docstatus':1},fields=['name','unallocated_amount']):
-        if row.unallocated_amount>0:add('Unresolved Bank Movement','Bank Transaction',row.name,row.unallocated_amount)
-    from centrochange_core.finance.collections import _debts
-    patients=current_rows('Patient Appointment',{'cc_center':center},pluck='patient')
-    for patient in set(patients):
-        for row in _debts(patient,center):
-            if row['deadline']<now_utc():add('Overdue Payment',row['doctype'],row['name'],[row['amount'],row['due_date'],row['override']])
+        if row.state not in ('Submitted','Cancelled','Duplicate'):add('Incoming Invoice Review','CC Incoming Invoice',row.name,[row.state,row.problem])
     from centrochange_core.finance.professional_economics import latest_expectations
     for appointment,row in latest_expectations(center).items():
         if row.state in ('REVIEW','SUSPENDED'):
@@ -46,16 +42,6 @@ def _conditions(center):
             add('Professional Invoice Difference','Purchase Invoice',name,[row.name,row.problem])
     for row in current_rows('CC Economic Source Link',{'center':center},fields=['name','appointment','supplier']):
         if not row.supplier:add('Professional Supplier Mapping','CC Economic Source Link',row.name,'Missing historical supplier mapping')
-    fiscal_rows=current_rows('CC Fiscal Transaction',{'center':center},fields=['name','domain','status','error_class','corrects'])
-    resolved={row.name for row in fiscal_rows if row.status in ('ACCEPTED_OR_DELIVERED','ACCEPTED')}
-    # An accepted correction resolves its entire retained ancestor chain, not only its parent.
-    while True:
-        ancestors={row.corrects for row in fiscal_rows if row.name in resolved and row.corrects}
-        if ancestors<=resolved:break
-        resolved.update(ancestors)
-    for row in fiscal_rows:
-        if row.name not in resolved and row.status in ('REJECTED','FAILED_RETRYABLE','FAILED_TERMINAL','CORRECTION_REQUIRED','RETRY_REQUIRED','ELIGIBILITY_PENDING'):
-            add(row.domain+' Fiscal Review','CC Fiscal Transaction',row.name,[row.status,row.error_class])
     return out
 
 
@@ -102,7 +88,7 @@ def _refresh(center,reason):
                 if before!={'state':doc.state,'condition_hash':doc.condition_hash}:
                     doc.save(ignore_permissions=True);append('ADMIN_EXCEPTION_REFRESHED',doc.doctype,doc.name,before,{'state':doc.state,'condition_hash':doc.condition_hash},reason);changed.append(doc.name)
         for key,doc in existing.items():
-            if key not in conditions and doc.state!='Closed':
+            if doc.exception_type not in RETIRED_CONDITIONS and key not in conditions and doc.state!='Closed':
                 before={'state':doc.state};doc.state='Closed';doc.resolved_at=at;doc.defer_until=None;doc.resolution_reason='Underlying condition resolved'
                 _save_resolved_condition(doc)
                 append('ADMIN_EXCEPTION_AUTO_CLOSED',doc.doctype,doc.name,before,
@@ -114,6 +100,7 @@ def _refresh(center,reason):
 @atomic
 def manage(name,priority,reason,assignee=None,due_at=None,defer_until=None):
     lock();require_synthetic();doc=frappe.get_doc('CC Admin Exception',name,for_update=True);require_finance(doc.center,True)
+    if doc.exception_type in RETIRED_CONDITIONS:frappe.throw('Questa condizione è conservata nello storico.')
     if doc.state=='Closed':frappe.throw('Una condizione risolta non può essere riaperta manualmente.')
     try:priority=int(priority)
     except (ValueError,TypeError):frappe.throw('Seleziona una priorità da 1 a 4.')
@@ -142,7 +129,7 @@ def permission(doc,user=None,ptype=None):return bool(ptype in ('read','select') 
 @frappe.whitelist(methods=['GET'])
 def list_items(center,include_closed=0):
     require_finance(center)
-    filters={'center':center}
+    filters={'center':center,'exception_type':['not in',RETIRED_CONDITIONS]}
     if not frappe.utils.cint(include_closed):filters['state']=['!=','Closed']
     return current_rows('CC Admin Exception',filters,fields=['name','exception_type','reference_doctype','reference_name','state','priority','assignee','detected_at','due_at','defer_until','resolved_at','condition_details'])
 

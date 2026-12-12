@@ -27,7 +27,7 @@ const managerSid=sid(env.manager);let proSid=sid(env.professional);
   assert(!/@example\.invalid/i.test(await p.locator('.panel').innerText()),'Synthetic account identifiers are shown instead of readable aliases');await p.screenshot({path:path.join(out,`access-${tag}.png`)});
   await p.goto('http://centrochange.local:8099/premium#Archivi',{waitUntil:'networkidle'});
   await p.locator('.center-selector select').selectOption(env.center);const nav=p.getByRole('navigation',{name:'Tipi di archivio'});await nav.waitFor();
-  for(const label of ['Articoli','Tariffe','Tipi seduta','Servizi del centro','Modelli pacchetto','Fatture pazienti','Fatture professionisti','Pagamenti','Movimenti bancari']){
+  for(const label of ['Articoli','Tariffe','Tipi seduta','Servizi del centro','Modelli pacchetto','Fatture pazienti','Fatture professionisti','Pagamenti']){
    await nav.getByRole('button',{name:label,exact:true}).click();await p.getByRole('heading',{name:label,exact:true}).last().waitFor();await p.locator('.panel-loading').waitFor({state:'hidden'});const rows=p.locator('.archive-panel tbody tr');const count=await rows.count();
    if(count){await rows.first().click();await p.locator('.archive-detail-page').waitFor();assert.strictEqual(await p.getByRole('dialog').count(),0,`overlap ${label}`);await p.screenshot({path:path.join(out,`archive-${label.replaceAll(' ','-')}-${tag}.png`)});await p.getByRole('button',{name:'Torna agli archivi'}).click()}
    else console.log('GOAL75_CLONE_ARCHIVE_EMPTY',tag,label);

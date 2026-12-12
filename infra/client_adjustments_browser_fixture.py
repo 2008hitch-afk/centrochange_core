@@ -14,6 +14,28 @@ from centrochange_core.security.lifecycle import set_assignment
 from centrochange_core.service_settings import GREEN, PINK, save_center, settings
 
 
+def finance_fixture():
+    from centrochange_core.finance import bridge, professional_economics
+    from centrochange_core.finance.patient_billing_acceptance import _prepare, _session
+    center, practitioner, family, services, mode, start = _prepare()
+    run = frappe.db.count('Patient', {'uid':['like','CC-SYN-FIN-WEB-%']}) + 1
+    tag = 'CC-SYN-FIN-WEB-' + str(run)
+    start += timedelta(weeks=120+run*5)
+    reason = 'Collaudo browser Finance sintetico'
+    patient = frappe.get_doc({'doctype':'Patient','first_name':'Finanza browser','last_name':'Sintetico '+str(run),
+                              'uid':tag,'sex':'Female'}).insert(ignore_permissions=True)
+    set_assignment(patient.name,center,practitioner,1,reason)
+    customer = frappe.db.get_value('Patient',family[0],'customer')
+    bridge.map_patient(patient.name,center,reason,customer)
+    bridge.map_center(center,reason)
+    bridge.map_practitioner(practitioner,center,reason)
+    professional_economics.configure_rule(center,practitioner,None,str(start),'Fixed Amount',25,'EUR',
+        tag+'-rate',reason,valid_to=str(start+timedelta(weeks=3)),unpaid_policy='Paid Only')
+    bookings=[_session(patient.name,practitioner,center,services[rate],start+timedelta(weeks=i),tag+'-'+str(i))
+              for i,rate in enumerate((44,39,44,39))]
+    return dict(center=center,patient=patient.name,label=patient.patient_name,practitioner=practitioner,
+                sessions=bookings,mode=mode,start=str(start),end=str(start+timedelta(weeks=3)))
+
 def prepare():
     center = frappe.db.get_value("CC Public Booking Route", "Marco", "center")
     users = {}
@@ -32,23 +54,32 @@ def prepare():
               if not s["first_meeting"] and s["internal_visible"] and s["price"] in (39, 44)}
     assert set(prices) == {39, 44}
     assert prices[44]["color"].upper() == GREEN and prices[39]["color"].upper() == PINK
-    site = save_center("Sede sintetica browser", "Indirizzo dimostrativo CI", [
-        {"weekday": i, "start": "09:00", "end": "13:00"} for i in range(7)
-    ], True, [practitioner], [row["name"] for row in prices.values()])["name"]
+    label = "Sede sintetica browser"
+    address = "Indirizzo dimostrativo CI"
+    site = frappe.db.get_value("Branch", {"branch": label}, "name")
+    if site:
+        assert frappe.db.get_value("Branch", site, "cc_location_address") == address
+    else:
+        site = save_center(label, address, [
+            {"weekday": i, "start": "09:00", "end": "13:00"} for i in range(7)
+        ], True, [practitioner], [row["name"] for row in prices.values()])["name"]
     assert not frappe.db.exists("CC Public Booking Route", {"center": site})
     set_schedule(practitioner, site, [
         {"day": day, "from_time": "09:00", "to_time": "13:00"} for day in day_name
     ], "Collaudo browser isolato")
-    set_assignment(patient, site, practitioner, 1, "Collaudo browser isolato")
-    # The agenda advances one week from today. Its day and week views therefore
-    # show the same two real appointments at 09:00 and 11:00 on the reference day.
+    # Reuse the same synthetic context when a local Finance-only run preceded the full browser.
     day = datetime.now(ZoneInfo("Europe/Rome")).date() + timedelta(days=7)
+    existing = frappe.db.get_value("Patient Appointment", {"cc_center": site, "practitioner": practitioner,
+        "appointment_date":day, "appointment_time":"11:00:00", "appointment_type":prices[44]["name"]}, "patient")
+    patient = existing or patient
+    set_assignment(patient, site, practitioner, 1, "Collaudo browser isolato")
     regular = book(patient, practitioner, site, prices[44]["name"], day, "11:00",
                    "qa211-green-browser", "Tariffa ordinaria sintetica")
     rate = frappe.db.get_value("Patient Appointment", regular["name"], "cc_price_snapshot")
     assert float(rate) == 44
+    finance = finance_fixture()
     frappe.db.commit()
-    return {"users": users, "site": site, "practitioner": practitioner,
+    return {"users": users, "finance":finance, "site": site, "practitioner": practitioner,
             "patient": patient, "service": prices[39]["name"], "date": day.isoformat(),
             "colors": [prices[39]["color"], prices[44]["color"]]}
 

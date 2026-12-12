@@ -50,7 +50,8 @@ export function DayClosureModal({
   onClose,
   onSuccess,
   feedback,
-  initialDate
+  initialDate,
+  onOpenPatientPayments
 }: {
   boot: Boot
   center: string
@@ -58,6 +59,7 @@ export function DayClosureModal({
   onSuccess: () => void
   feedback: Feedback
   initialDate?: string
+  onOpenPatientPayments?: (patient: string, center: string) => void
 }) {
   const [selectedDate, setSelectedDate] = useState<string>(() => initialDate || romeToday())
   const [data, setData] = useState<DayClosureResponse | null>(null)
@@ -283,6 +285,7 @@ export function DayClosureModal({
                         <span className="patient-name">
                           <User size={14} /> {demoPatient(s.patient, s.patient_name, s.patient_first_name, s.patient_last_name)}
                         </span>
+                        {onOpenPatientPayments && <button type="button" className="patient-back" onClick={() => { onClose(); onOpenPatientPayments(s.patient, center) }}>Incassi e fatture</button>}
                         <span className="session-service">{serviceLabel(s.cc_service_label) || 'Seduta'}</span>
                       </div>
                       <div className="card-meta">

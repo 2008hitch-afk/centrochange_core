@@ -25,31 +25,64 @@ def _practitioner(practitioner,center):
         frappe.throw('Il contesto del professionista nella sede non è disponibile.',frappe.PermissionError)
 
 
+POLICY = 'Management Discretion'
+PERIODS = ('Weekly', 'Monthly', 'Quarterly', 'On Demand')
+UNPAID_POLICIES = ('Paid Only', 'Include Unpaid')
+
+
+def configure_permission(center):
+    require_finance(center, True)
+    from centrochange_core.security.guards import roles
+    if not is_manager() and 'CC Secretariat' not in roles():
+        frappe.throw('Le condizioni economiche richiedono la direzione o la segreteria autorizzata.', frappe.PermissionError)
+
+
 @frappe.whitelist(methods=['POST'])
 @atomic
-def configure_rule(center,practitioner,service_item,valid_from,basis,value,currency,request_key,reason,valid_to=None):
-    lock();require_finance_manager();require_synthetic();_practitioner(practitioner,center)
-    value=number(value)
-    if basis not in ('Fixed Amount','Percentage') or basis=='Percentage' and value>100:
+def configure_rule(center, practitioner, service_item, valid_from, basis, value, currency,
+                   request_key, reason, valid_to=None, unpaid_policy='Paid Only',
+                   periodicity='Monthly', suggestion_threshold=None):
+    lock()
+    configure_permission(center)
+    require_synthetic()
+    _practitioner(practitioner, center)
+    value = number(value)
+    if basis not in ('Fixed Amount', 'Percentage') or (basis == 'Percentage' and value > 100):
         frappe.throw('Seleziona una base di compenso supportata.')
-    start=frappe.utils.getdate(valid_from);end=frappe.utils.getdate(valid_to) if valid_to else None
-    if not valid_from or end and end<start or currency!='EUR' or not request_key or len(request_key)>140:
+    if periodicity not in PERIODS or unpaid_policy not in UNPAID_POLICIES:
+        frappe.throw('Seleziona una periodicità e una politica per le sedute non incassate.')
+    start = frappe.utils.getdate(valid_from)
+    end = frappe.utils.getdate(valid_to) if valid_to else None
+    if not valid_from or (end and end < start) or currency != 'EUR' or not request_key or len(request_key) > 140:
         frappe.throw('Indica date, valuta e identificativo della regola.')
-    item=frappe.get_doc('Item',service_item)
-    if item.disabled or item.is_stock_item:frappe.throw('Seleziona un servizio attivo.')
-    data=dict(center=center,practitioner=practitioner,service_item=service_item,valid_from=start,valid_to=end,
-        basis=basis,value=float(value),currency=currency)
-    old=frappe.db.get_value('CC Compensation Rule',{'request_key':request_key},['name','payload_hash'],as_dict=True,for_update=True)
+    if service_item:
+        item = frappe.get_doc('Item', service_item)
+        if item.disabled or item.is_stock_item:
+            frappe.throw('Seleziona un servizio attivo.')
+    use_threshold = suggestion_threshold not in ('', None)
+    if use_threshold and (not str(suggestion_threshold).isascii() or not str(suggestion_threshold).isdigit()
+                          or len(str(suggestion_threshold)) > 8):
+        frappe.throw('La soglia suggerita deve essere un numero intero positivo o zero.')
+    data = dict(center=center, practitioner=practitioner, service_item=service_item or None,
+                valid_from=start, valid_to=end, basis=basis, value=float(value), currency=currency,
+                periodicity=periodicity, unpaid_policy=unpaid_policy,
+                use_threshold=int(use_threshold), suggestion_threshold=int(suggestion_threshold or 0))
+    old = frappe.db.get_value('CC Compensation Rule', {'request_key': request_key},
+                              ['name','payload_hash'], as_dict=True, for_update=True)
     if old:
-        if old.payload_hash!=digest(data):frappe.throw('La regola è già stata registrata con dati diversi.')
-        return {'name':old.name,'replay':True}
+        legacy = {key: data[key] for key in ('center','practitioner','service_item','valid_from','valid_to','basis','value','currency')}
+        legacy_retry = (periodicity == 'Monthly' and unpaid_policy == 'Paid Only' and not use_threshold
+                        and old.payload_hash == digest(legacy))
+        if old.payload_hash != digest(data) and not legacy_retry:
+            frappe.throw('La regola è già stata registrata con dati diversi.')
+        return {'name':old.name, 'replay':True}
+    from centrochange_core.finance.compensation import protect_historical_terms
+    protect_historical_terms(data)
     with internal_write('cc_operation_write'):
-        doc=frappe.get_doc({'doctype':'CC Compensation Rule',**data,'request_key':request_key,'payload_hash':digest(data),'recorded_by':frappe.session.user}).insert(ignore_permissions=True)
-    append('PROFESSIONAL_RULE_CONFIGURED',doc.doctype,doc.name,None,data,reason)
-    return {'name':doc.name,'replay':False}
-
-
-POLICY = 'HC-0005 DECISION-054'
+        doc = frappe.get_doc({'doctype':'CC Compensation Rule', **data, 'request_key':request_key,
+                              'payload_hash':digest(data), 'recorded_by':frappe.session.user}).insert(ignore_permissions=True)
+    append('PROFESSIONAL_RULE_CONFIGURED', doc.doctype, doc.name, None, data, reason)
+    return {'name':doc.name, 'replay':False}
 
 
 def latest_expectations(center=None):
@@ -68,7 +101,7 @@ def threshold(practitioner):
 @frappe.whitelist(methods=['POST'])
 @atomic
 def configure_threshold(center,practitioner,max_unpaid_sessions_compensated,request_key,reason):
-    lock();require_finance_manager();require_synthetic();_practitioner(practitioner,center)
+    lock();configure_permission(center);require_synthetic();_practitioner(practitioner,center)
     raw=str(max_unpaid_sessions_compensated)
     if not raw.isascii() or not raw.isdigit() or len(raw)>10 or int(raw)>2147483647:
         frappe.throw('Indica una soglia intera pari o superiore a zero.')
@@ -91,14 +124,13 @@ def configure_threshold(center,practitioner,max_unpaid_sessions_compensated,requ
 
 
 def patient_paid(source):
-    invoices=frappe.db.sql('''select distinct p.name,p.outstanding_amount,p.docstatus,p.is_return
-        from `tabSales Invoice` p join `tabSales Invoice Item` i on i.parent=p.name
-        join `tabCC Economic Source Link` s on s.name=i.cc_economic_source
-        where s.appointment=%s and p.docstatus=1 and p.is_return=0 for update''',(source.appointment,),as_dict=True)
-    # Native invoice outstanding is authoritative when present. Operational corrections
-    # are current audited facts, not the obsolete paid flag in a retained source snapshot.
-    return all(row.outstanding_amount<=0 for row in invoices) if invoices else bool(
-        frappe.db.get_value('Patient Appointment',source.appointment,'cc_paid',for_update=True))
+    from centrochange_core.finance.patient_billing import session_balances
+    from centrochange_core.finance.compensation import paid_state
+    row = frappe.db.get_value('Patient Appointment',source.appointment,['patient','cc_center','cc_paid'],as_dict=True)
+    if not row:
+        return False
+    balances = session_balances(row.patient,row.cc_center)
+    return paid_state(row,next((r for r in balances if r['appointment']==source.appointment),None))
 
 
 def unpaid_pair(src):
@@ -112,6 +144,14 @@ def unpaid_pair(src):
 
 def _capture(src,reason,rule=None,override=False):
     previous=latest_expectations(src.center).get(src.appointment)
+    if previous and previous.rule:
+        if rule and rule != previous.rule:
+            frappe.throw('La tariffa storica della seduta è già registrata. Usa una rettifica motivata.')
+        rule = previous.rule
+    elif not rule:
+        from centrochange_core.finance.compensation import _rules, _rate
+        selected = _rate(_rules(src.center, src.practitioner), src.service_item, frappe.utils.getdate(src.session_date))
+        rule = selected.name if selected else None
     snapshot={};problem=None;amount=None;paid=patient_paid(src)
     config=threshold(src.practitioner);unpaid=unpaid_pair(src)
     rank=unpaid.index(src.appointment)+1 if src.appointment in unpaid else 0
@@ -122,21 +162,20 @@ def _capture(src,reason,rule=None,override=False):
     override=bool(override or previous and previous.manual_override)
     if rule:
         doc=frappe.get_doc('CC Compensation Rule',rule,for_update=True)
-        if (doc.center,doc.practitioner,doc.service_item,doc.currency)!=(src.center,src.practitioner,src.service_item,src.currency):
+        if ((doc.center, doc.practitioner, doc.currency) != (src.center, src.practitioner, src.currency)
+                or (doc.service_item and doc.service_item != src.service_item)):
             frappe.throw('La regola di compenso non corrisponde alla seduta selezionata.')
         if not doc.valid_from<=frappe.utils.getdate(src.session_date) or doc.valid_to and doc.valid_to<frappe.utils.getdate(src.session_date):
             frappe.throw('La regola non è valida nella data della seduta.')
         snapshot={k:doc.get(k) for k in ('name','valid_from','valid_to','basis','value','currency')}
     else:problem='Compensation Rule Unset'
     if not performed:problem='Eligibility Requires Review'
-    elif not config:problem='Professional Unpaid Threshold Missing'
-    suspended=bool(not problem and not paid and rank>config.max_unpaid_sessions_compensated and not override)
-    if not problem and not suspended:
+    if not problem:
         amount=float((number(snapshot['value']) if snapshot['basis']=='Fixed Amount' else number(src.price)*number(snapshot['value'])/100).quantize(Decimal('.01')))
     data={'center':src.center,'source':src.name,'appointment':src.appointment,'patient':src.patient,
         'practitioner':src.practitioner,'supplier':src.supplier,'rule':rule,'rule_snapshot':serialize(snapshot),
-        'policy_snapshot':POLICY,'paid_snapshot':int(paid),'state':'REVIEW' if problem else 'SUSPENDED' if suspended else 'OK',
-        'problem':problem or ('Unpaid Threshold Exceeded' if suspended else None),'amount_known':int(amount is not None),'amount':amount,'currency':src.currency,
+        'policy_snapshot':POLICY,'paid_snapshot':int(paid),'state':'REVIEW' if problem else 'OK',
+        'problem':problem,'amount_known':int(amount is not None),'amount':amount,'currency':src.currency,
         'threshold_config':config.name if config else None,'threshold_snapshot':config.max_unpaid_sessions_compensated if config else 0,
         'threshold_configured':int(bool(config)),'unpaid_count':len(unpaid),'unpaid_rank':rank,
         'unpaid_sessions_json':serialize(scoped_unpaid),'manual_override':int(override)}
@@ -230,10 +269,7 @@ def compare(purchase_invoice,expectations,reason):
         'problem':None if known and expected==received else ('Expectation Unresolved' if not known else 'Amount Difference')}
     key=digest(data);old=frappe.db.get_value('CC Professional Comparison',{'snapshot_hash':key},for_update=True)
     if old:return {'name':old,'replay':True,'state':data['state']}
-    with internal_write('cc_operation_write'):
-        doc=frappe.get_doc({'doctype':'CC Professional Comparison',**data,'snapshot_hash':key,'recorded_by':frappe.session.user}).insert(ignore_permissions=True)
-    append('PROFESSIONAL_INVOICE_COMPARED',doc.doctype,doc.name,None,{'state':doc.state,'snapshot_hash':key},reason)
-    return {'name':doc.name,'replay':False,'state':doc.state}
+    frappe.throw('Per un nuovo confronto usa il prospetto autorizzato. Il confronto storico è consultabile.')
 
 
 def names(doctype,user=None):

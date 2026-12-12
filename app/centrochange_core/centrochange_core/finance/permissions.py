@@ -49,13 +49,23 @@ def transaction_names(doctype,user=None):
     if not allowed(user):
         return []
     scopes=centers(user) or ['']
-    if doctype in ('Sales Invoice','Payment Entry','Purchase Invoice','Bank Transaction','Bank Account'):
+    if doctype in ('Purchase Invoice','Bank Transaction','Bank Account'):
         return current_rows(doctype,{'cc_center':['in',scopes]},pluck='name')
-    dimensions=master_names('Cost Center',user)
-    invoices=current_rows('Sales Invoice',{'cc_center':['in',scopes]},pluck='name')
-    invoices+=current_rows('Purchase Invoice',{'cc_center':['in',scopes]},pluck='name')
-    payments=current_rows('Payment Entry',{'cc_center':['in',scopes]},pluck='name')
-    return current_rows(doctype,{'voucher_no':['in',invoices+payments or ['']]},pluck='name')
+    # A header center alone cannot authorize a cumulative document spanning multiple venues.
+    sales = frappe.db.sql('''select p.name from `tabSales Invoice` p where p.cc_center in %(scopes)s
+        and not exists (select 1 from `tabSales Invoice Item` i left join `tabCC Economic Source Link` s
+        on s.name=i.cc_economic_source where i.parent=p.name and (s.center is null or s.center not in %(scopes)s))''',
+        {'scopes':tuple(scopes)}, pluck=True)
+    if doctype == 'Sales Invoice':
+        return sales
+    payments = frappe.db.sql('''select pe.name from `tabPayment Entry` pe where pe.cc_center in %(scopes)s
+        and not exists (select 1 from `tabPayment Entry Reference` r where r.parent=pe.name and
+        r.reference_doctype='Sales Invoice' and r.reference_name not in %(sales)s)''',
+        {'scopes':tuple(scopes),'sales':tuple(sales or [''])}, pluck=True)
+    if doctype == 'Payment Entry':
+        return payments
+    purchases=current_rows('Purchase Invoice',{'cc_center':['in',scopes]},pluck='name')
+    return current_rows(doctype,{'voucher_no':['in',sales+purchases+payments or ['']]},pluck='name')
 
 
 def transaction_permission(doc,user=None,ptype=None):

@@ -80,7 +80,9 @@ def parse(xml):
     total=_money(_text(general,'ImportoTotaleDocumento',default=str(net+taxes)))
     if abs(net+taxes-total)>Decimal('0.01'):
         raise ValueError('Invoice totals differ from retained line/tax facts')
-    return {'issuer_id':issuer,'issuer_name':_text(header,'CedentePrestatore','DatiAnagrafici','Anagrafica','Denominazione',default=issuer),
+    due_dates={str(frappe.utils.getdate(n.text)) for n in body.iter() if n.tag.rsplit('}',1)[-1]=='DataScadenzaPagamento' and n.text and n.text.strip()}
+    due_date=next(iter(due_dates)) if len(due_dates)==1 else None
+    return {'due_date':due_date,'issuer_id':issuer,'issuer_name':_text(header,'CedentePrestatore','DatiAnagrafici','Anagrafica','Denominazione',default=issuer),
         'invoice_number':number,'invoice_date':date,'document_type':kind,'currency':currency,
         'net_total':float(net),'tax_total':float(taxes),'total':float(total),'lines_json':serialize(lines)}
 
@@ -100,33 +102,94 @@ def projection(doc,replay=False):
 @frappe.whitelist(methods=['POST'])
 @atomic
 def intake(center,xml,reason):
-    lock(); company=require_synthetic(); require_finance(center,True)
     if not isinstance(xml,str) or not xml or len(xml.encode('utf-8'))>1048576:
         frappe.throw('Fornisci un file XML demo UTF-8 valido e nei limiti previsti.')
-    digest=sha256(xml.encode('utf-8')).hexdigest()
-    existing=frappe.db.get_value('CC Incoming Invoice',{'payload_sha':digest},for_update=True)
-    if existing:
-        return projection(source(existing,True),True)
-    try:
-        parsed=parse(xml)
-        identity=sha256(serialize([company,parsed['issuer_id'],parsed['invoice_number'],parsed['invoice_date'],parsed['document_type']]).encode()).hexdigest()
-        duplicate=frappe.db.get_value('CC Incoming Invoice',{'semantic_key':identity},for_update=True)
-        if duplicate:
-            source(duplicate,True)
-            frappe.throw('La fattura identifica un XML diverso: verifica una correzione esplicita.')
-        state='Needs Supplier Mapping' if parsed['document_type']=='TD01' else 'Unsupported Document'
-        problem=None if state=='Needs Supplier Mapping' else 'Document type requires explicit native correction review'
-    except (ValueError,ET.ParseError):
-        parsed={}; identity=None; state='Invalid Source';problem='Invalid, unsupported or non-fictional XML; no accounting document created'
-    with internal_write('cc_incoming_write'):
-        doc=frappe.get_doc({'doctype':'CC Incoming Invoice','center':center,'company':company,'payload_sha':digest,
-            'semantic_key':identity,**parsed,'state':state,'problem':problem}).insert(ignore_permissions=True)
-        # Unknown extension is an attachment, never active/inline XML in a browser.
-        payload=frappe.get_doc({'doctype':'File','file_name':'CC-INCOMING-'+digest+'.xml.payload','is_private':1,
-            'attached_to_doctype':doc.doctype,'attached_to_name':doc.name,'content':xml}).insert(ignore_permissions=True)
-        frappe.db.set_value(doc.doctype,doc.name,'payload_file',payload.name)
-    append('INCOMING_XML_RETAINED',doc.doctype,doc.name,None,{'payload_sha':digest,'state':state},reason)
-    return projection(doc)
+    from centrochange_core.finance.payable_source import receive
+    lock()
+    return receive(center,'XML',reason,raw=xml.encode('utf-8'),filename='fattura.xml')
+
+
+@frappe.whitelist(methods=['POST'])
+@atomic
+def capture(center,channel,reason,details=None,filename=None,content_b64=None):
+    """Acquire one source. Only an explicit classification/approval creates ledger entries."""
+    from centrochange_core.finance.payable_source import decode, receive
+    lock()
+    require_finance(center,True)
+    if channel not in ('Manual','XML','PDF'):
+        frappe.throw('Seleziona un canale di acquisizione supportato.')
+    if channel=='Manual':
+        if filename or content_b64:
+            frappe.throw('Seleziona il canale del file allegato.')
+        return receive(center,channel,reason,details=details)
+    if not str(filename or '').lower().endswith('.'+channel.lower()) or (channel=='XML' and details):
+        frappe.throw('Seleziona il formato corretto del documento.')
+    return receive(center,channel,reason,raw=decode(content_b64),filename=filename,details=details)
+
+
+@frappe.whitelist(methods=['POST'])
+@atomic
+def complete_source(name,details,reason):
+    from centrochange_core.finance.payable_source import complete,facts
+    lock()
+    require_synthetic()
+    doc=source(name,True)
+    if doc.state=='Duplicate':
+        doc=source(doc.duplicate_of,True)
+    return complete(doc,facts(details),reason)
+
+
+@frappe.whitelist(methods=['POST'])
+@atomic
+def create_supplier(name,supplier_group,reason,supplier_type="Company"):
+    lock()
+    require_synthetic()
+    doc=source(name,True)
+    if supplier_type not in ('Company','Individual'):
+        frappe.throw('Seleziona persona fisica o società.')
+    if doc.state not in ('Needs Supplier Mapping','Needs Classification'):
+        frappe.throw('Verifica prima i dati del documento ricevuto.')
+    matches=current_rows('Supplier',{'tax_id':doc.issuer_id},fields=['name','disabled'])
+    if len(matches)>1 or matches and matches[0].disabled:
+        frappe.throw('Identità fornitore ambigua o disattivata. Verifica l’anagrafica.')
+    if matches:
+        supplier=matches[0].name
+    else:
+        group=frappe.get_doc('Supplier Group',supplier_group)
+        if group.is_group:
+            frappe.throw('Seleziona un gruppo fornitori operativo.')
+        supplier=frappe.get_doc({'doctype':'Supplier','supplier_name':doc.issuer_name,'tax_id':doc.issuer_id,
+            'supplier_group':group.name,'supplier_type':supplier_type}).insert(ignore_permissions=True).name
+        append('INCOMING_SUPPLIER_CREATED','Supplier',supplier,None,{'source':name},reason)
+    return bind_supplier(name,supplier,reason)
+
+
+@frappe.whitelist(methods=['POST'])
+@atomic
+def create_expense_category(center,title,parent_account,reason):
+    lock()
+    company=require_synthetic()
+    require_finance(center,True)
+    require_finance_manager()
+    parent=frappe.get_doc('Account',parent_account)
+    if not parent.is_group or parent.disabled or parent.company!=company or parent.root_type!='Expense':
+        frappe.throw('Seleziona un gruppo attivo nel ramo costi della società.')
+    from centrochange_core.finance.payable_source import required_text
+    title=required_text(title,'nome categoria',100)
+    matches=current_rows('Account',{'company':company,'account_name':title},fields=['name','parent_account','is_group','disabled'])
+    if matches:
+        if len(matches)!=1 or matches[0].parent_account!=parent.name or matches[0].is_group or matches[0].disabled:
+            frappe.throw('Il nome è già utilizzato in una diversa configurazione contabile.')
+        return {'name':matches[0].name,'replay':True}
+    account=frappe.get_doc({'doctype':'Account','company':company,'account_name':title,'parent_account':parent.name,'is_group':0}).insert(ignore_permissions=True)
+    append('EXPENSE_ACCOUNT_CONFIGURED','Account',account.name,None,{'parent':parent.name},reason)
+    return {'name':account.name,'replay':False}
+
+
+def install_fields():
+    from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
+    create_custom_fields({'Purchase Invoice':[{'fieldname':'cc_cost_scope','label':'Ambito della spesa',
+        'fieldtype':'Select','options':'Center\nShared','read_only':1}]})
 
 
 @frappe.whitelist(methods=['POST'])
@@ -165,20 +228,33 @@ def balance(doc,replay=False):
 
 @frappe.whitelist(methods=['POST'])
 @atomic
-def draft(name,items,expense_account,posting_date,due_date,request_key,reason,tax_account=None):
+def draft(name,items,expense_account,posting_date,due_date,request_key,reason,tax_account=None,cost_scope='Center',shared_cost_center=None,expense_accounts=None):
     lock(); company=require_synthetic(); doc=source(name,True)
     if isinstance(items,str):
         items=frappe.parse_json(items)
     facts=frappe.parse_json(doc.lines_json or '[]')
     if not isinstance(items,list) or len(items)!=len(facts) or not facts:
         frappe.throw('Verifica un servizio di acquisto nativo per ogni riga XML conservata.')
-    fingerprint=sha256(serialize([name,items,expense_account,str(posting_date),str(due_date),tax_account]).encode()).hexdigest()
+    if cost_scope not in ('Center','Shared') or (cost_scope=='Center' and shared_cost_center):
+        frappe.throw('Verifica la sede o il centro di costo condiviso.')
+    if isinstance(expense_accounts,str):
+        expense_accounts=frappe.parse_json(expense_accounts)
+    if expense_accounts is not None and (not isinstance(expense_accounts,list) or len(expense_accounts)!=len(facts)):
+        frappe.throw('Verifica la categoria di ogni riga.')
+    payload=[name,items,expense_account,str(posting_date),str(due_date),tax_account]
+    if expense_accounts:
+        payload.append(expense_accounts)
+    if cost_scope=='Shared':
+        payload.extend([cost_scope,shared_cost_center])
+    fingerprint=sha256(serialize(payload).encode()).hexdigest()
     existing=frappe.db.get_value('Purchase Invoice',{'cc_request_key':key('payable',request_key)},for_update=True)
     if existing:
         native=invoice(existing,True)
         if native.cc_request_hash!=fingerprint:
             frappe.throw('La richiesta è già stata usata con dati diversi.')
         return balance(native,True)
+    if doc.due_date and str(doc.due_date)!=str(due_date):
+        frappe.throw('La scadenza deve corrispondere al documento ricevuto.')
     if doc.state!='Needs Classification' or not doc.supplier:
         frappe.throw('Completa il collegamento e la classificazione del fornitore prima della bozza.')
     if doc.purchase_invoice:
@@ -189,13 +265,27 @@ def draft(name,items,expense_account,posting_date,due_date,request_key,reason,ta
     center=frappe.get_doc('Branch',doc.center)
     if center.cc_company!=company or not center.cc_cost_center:
         frappe.throw('Completa la configurazione contabile nativa della sede.')
+    cost_center=center.cc_cost_center
+    if cost_scope=='Shared':
+        if not shared_cost_center:
+            frappe.throw('Seleziona un centro di costo effettivamente condiviso.')
+        cost=frappe.get_doc('Cost Center',shared_cost_center)
+        if cost.company!=company or cost.is_group or cost.disabled or frappe.db.exists('Branch',{'cc_company':company,'cc_cost_center':cost.name}):
+            frappe.throw('Seleziona un centro di costo condiviso attivo, distinto dalle sedi.')
+        cost_center=cost.name
     rows=[]
-    for item_code,fact in zip(items,facts,strict=True):
+    for idx,(item_code,fact) in enumerate(zip(items,facts,strict=True)):
+        line_expense=expense_account
+        if expense_accounts and expense_accounts[idx] and expense_accounts[idx]!=expense_account:
+            category=frappe.get_doc('Account',expense_accounts[idx])
+            if category.company!=company or category.disabled or category.is_group or category.root_type!='Expense':
+                frappe.throw('Verifica il conto di spesa di ogni riga.')
+            line_expense=category.name
         item=frappe.get_doc('Item',item_code)
         if item.disabled or item.is_stock_item or not item.is_purchase_item:
             frappe.throw('Verifica servizi di acquisto attivi che non usano magazzino.')
         rows.append({'item_code':item.name,'description':escape(fact['description']),'qty':float(_money(fact['qty'])),
-            'rate':float(_money(fact['rate'])),'expense_account':expense_account,'cost_center':center.cc_cost_center})
+            'rate':float(_money(fact['rate'])),'expense_account':line_expense,'cost_center':cost_center})
     taxes=[]
     if doc.tax_total:
         if not tax_account:
@@ -208,7 +298,7 @@ def draft(name,items,expense_account,posting_date,due_date,request_key,reason,ta
         native=frappe.get_doc({'doctype':'Purchase Invoice','company':company,'supplier':doc.supplier,'currency':doc.currency,
             'conversion_rate':1,'posting_date':posting_date,'set_posting_time':1,'due_date':due_date,'bill_no':doc.invoice_number,
             'bill_date':doc.invoice_date,'cc_center':doc.center,'cc_incoming_source':doc.name,'cc_request_key':key('payable',request_key),
-            'cc_request_hash':fingerprint,'cc_fiscal_profile':'SYNTHETIC_UNVERIFIED','items':rows,'taxes':taxes}).insert(ignore_permissions=True)
+            'cc_request_hash':fingerprint,'cc_fiscal_profile':'SYNTHETIC_UNVERIFIED','cost_center':cost_center,'cc_cost_scope':cost_scope,'items':rows,'taxes':taxes}).insert(ignore_permissions=True)
     if abs(native.grand_total-doc.total)>0.01:
         frappe.throw('Il totale della bozza non corrisponde ai dati XML conservati.')
     with internal_write('cc_incoming_write'):
@@ -225,6 +315,8 @@ def submit(name,reason):
         return balance(native,True)
     if native.docstatus!=0:
         frappe.throw('Verifica esplicitamente la bozza fornitore prima della contabilizzazione.')
+    from centrochange_core.finance.compensation import validate_professional_invoice
+    validate_professional_invoice(native)
     with internal_write('cc_accounting_write'):
         native.flags.ignore_permissions=True; native.submit()
     doc=source(native.cc_incoming_source,True)
@@ -306,7 +398,9 @@ def protected_source(doc,method=None):
     if method=='on_trash' or not frappe.flags.get('cc_incoming_write'):
         frappe.throw('Le fonti fiscali ricevute sono conservate e gestite dal servizio previsto.',frappe.PermissionError)
     old=doc.get_doc_before_save()
-    if old and any(serialize(doc.get(field))!=serialize(old.get(field)) for field in RAW_FIELDS):
+    completing = old and old.state=='Needs Document Details' and not old.semantic_key and frappe.flags.get('cc_incoming_complete')
+    immutable = ('center','company','payload_sha','entry_channel') if completing else (*RAW_FIELDS,'entry_channel','due_date')
+    if old and any(serialize(doc.get(field))!=serialize(old.get(field)) for field in immutable):
         frappe.throw('L’XML ricevuto e i dati estratti non possono essere modificati.')
     if old and old.payload_file and doc.payload_file!=old.payload_file:
         frappe.throw('Il riferimento al file conservato non può cambiare.')
@@ -373,3 +467,49 @@ def amend(name,expense_account,posting_date,due_date,request_key,reason):
         doc.purchase_invoice=native.name;doc.state='Drafted';doc.reviewed_by=frappe.session.user;doc.save(ignore_permissions=True)
     append('PAYABLE_AMENDED',native.doctype,native.name,{'amended_from':name},{'source':doc.name,'expense_account':expense_account},reason)
     return balance(native)
+
+
+@frappe.whitelist(methods=['GET'])
+def workspace(center,start=0,search=None):
+    """Scoped purchase review queue. All masters and balances are read from native sources."""
+    require_finance(center)
+    company=frappe.db.get_value('Branch',center,'cc_company')
+    filters={'center':center,'state':['!=','Duplicate']}
+    offset=max(0,frappe.utils.cint(start))
+    term=str(search or '').strip()[:100]
+    matches={key:['like','%'+term+'%'] for key in ('invoice_number','issuer_name','supplier','purchase_invoice')} if term else None
+    rows=frappe.get_all('CC Incoming Invoice',filters=filters,or_filters=matches,fields=[
+        'name','entry_channel','invoice_number','invoice_date','due_date','issuer_id','issuer_name','supplier',
+        'currency','total','purchase_invoice','state','problem'],order_by='creation desc,name desc',start=offset,page_length=51)
+    native_ids=[r.purchase_invoice for r in rows[:50] if r.purchase_invoice]
+    invoices={r.name:r for r in frappe.get_all('Purchase Invoice',filters={'cc_center':center,'name':['in',native_ids]},
+        fields=['name','cc_cost_scope','outstanding_amount','grand_total','docstatus','status','due_date'])} if native_ids else {}
+    for row in rows[:50]:
+        row['native']=invoices.get(row.purchase_invoice)
+    costs=frappe.get_all('Cost Center',filters={'company':company,'disabled':0,'is_group':0},pluck='name',order_by='name')
+    occupied=set(frappe.get_all('Branch',filters={'cc_company':company},pluck='cc_cost_center'))
+    groups=frappe.get_all('Supplier Group',filters={'is_group':0},pluck='name',order_by='name')
+    methods=[]
+    for mode in frappe.get_all('Mode of Payment',filters={'enabled':1},pluck='name',order_by='name'):
+        if frappe.db.exists('Mode of Payment Account',{'parent':mode,'company':company,'default_account':['is','set']}):
+            methods.append(mode)
+    return {'rows':rows[:50],'has_more':len(rows)>50,'supplier_groups':groups,'shared_cost_centers':[v for v in costs if v not in occupied],
+        'payment_modes':methods}
+
+
+@frappe.whitelist(methods=['GET'])
+def review_detail(name):
+    doc=source(name)
+    payment_history=[]
+    if doc.purchase_invoice:
+        linked=frappe.get_all('Payment Entry Reference',filters={'reference_doctype':'Purchase Invoice','reference_name':doc.purchase_invoice},
+            fields=['parent','allocated_amount'])
+        allocations={row.parent:row.allocated_amount for row in linked}
+        if allocations:
+            payment_history=frappe.get_all('Payment Entry',filters={'cc_center':doc.center,'name':['in',list(allocations)]},
+                fields=['name','posting_date','mode_of_payment','docstatus'],order_by='posting_date desc, creation desc')
+            for row in payment_history:
+                row['allocated_amount']=allocations[row.name]
+    return {'lines':frappe.parse_json(doc.lines_json or '[]'),'tax_total':doc.tax_total,'payments':payment_history,
+        'originals':frappe.get_all('File',filters={'attached_to_doctype':doc.doctype,'attached_to_name':doc.name,'is_private':1},
+                                   fields=['file_name','file_url'],order_by='creation asc')}

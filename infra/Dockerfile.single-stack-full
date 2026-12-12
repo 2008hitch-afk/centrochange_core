@@ -42,6 +42,6 @@ RUN test "${#SINGLE_STACK_SOURCE_SHA}" -eq 40 \
 
 LABEL centrochange.issue="148" \
       centrochange.mode="single-stack-full" \
-      centrochange.backend_installed_source="1f88207c6a71c4bf0252b912fe83313337cab16f" \
+      centrochange.backend_installed_source="29ee0f61c92614e86d8e26cbba15d59ebcc39a6b" \
       centrochange.source="${SINGLE_STACK_SOURCE_SHA}" \
       centrochange.site="centrochange.local"

@@ -27,7 +27,11 @@
   "problem",
   "supplier",
   "purchase_invoice",
-  "reviewed_by"
+  "reviewed_by",
+  "entry_channel",
+  "due_date",
+  "duplicate_of",
+  "arrivals"
  ],
  "fields": [
   {
@@ -147,7 +151,7 @@
    "fieldtype": "Select",
    "reqd": 1,
    "read_only": 1,
-   "options": "Needs Supplier Mapping\nNeeds Classification\nDrafted\nSubmitted\nCancelled\nInvalid Source\nUnsupported Document"
+   "options": "Needs Supplier Mapping\nNeeds Classification\nDrafted\nSubmitted\nCancelled\nInvalid Source\nUnsupported Document\nNeeds Document Details\nDuplicate"
   },
   {
    "fieldname": "problem",
@@ -179,6 +183,33 @@
    "reqd": 0,
    "read_only": 1,
    "options": "User"
+  },
+  {
+   "fieldname": "entry_channel",
+   "label": "Canale di ingresso",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Manual\nXML\nPDF\nPEC"
+  },
+  {
+   "fieldname": "due_date",
+   "label": "Scadenza ricevuta",
+   "fieldtype": "Date",
+   "read_only": 1
+  },
+  {
+   "fieldname": "duplicate_of",
+   "label": "Fonte canonica",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "CC Incoming Invoice"
+  },
+  {
+   "fieldname": "arrivals",
+   "label": "Provenienza e originali",
+   "fieldtype": "Table",
+   "read_only": 1,
+   "options": "CC Incoming Arrival"
   }
  ],
  "permissions": [

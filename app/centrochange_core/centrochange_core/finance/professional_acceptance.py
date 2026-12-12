@@ -17,36 +17,23 @@ def checks(fixture):
     rule=economics.configure_rule(**args)['name']
     assert economics.configure_rule(**args)['replay']
     reject(lambda:economics.configure_rule(**{**args,'value':101}))
-    unresolved=economics.capture(unpaid.name,'Synthetic missing threshold compensation',rule)
-    assert unresolved['state']=='REVIEW' and unresolved['amount'] is None
-    assert frappe.db.get_value('CC Professional Expectation',unresolved['name'],'problem')=='Professional Unpaid Threshold Missing'
-    paid_missing=economics.capture(paid.name,'Synthetic paid source still requires explicit threshold',rule)
-    assert paid_missing['state']=='REVIEW' and paid_missing['amount'] is None
-    economics.configure_threshold(center,prac,0,'synthetic-explicit-unpaid-threshold-zero','Synthetic explicit professional threshold')
-    expected=economics.capture(paid.name,'Synthetic paid compensation snapshot',rule)
-    assert expected['state']=='OK' and expected['amount']==100
-    assert economics.capture(paid.name,'Synthetic expected replay',rule)['replay']
-    suspended=economics.capture(unpaid.name,'Synthetic unpaid excess compensation',rule)
-    assert suspended['state']=='SUSPENDED' and suspended['amount'] is None
-    missing=economics.capture(paid.name,'Synthetic missing rule')
-    assert missing['state']=='REVIEW' and missing['amount'] is None
-    economics.capture(paid.name,'Synthetic restore explicit snapshot',rule)
-    result.append('explicit immutable compensation rule replay and paid source calculation; missing professional threshold stays REVIEW with unknown amount')
+    unpaid_expected=economics.capture(unpaid.name,'Synthetic unpaid earned compensation',rule)
+    expected=economics.capture(paid.name,'Synthetic paid earned compensation',rule)
+    assert unpaid_expected['state']==expected['state']=='OK'
+    assert unpaid_expected['amount']==expected['amount']==100
+    assert economics.capture(paid.name,'Synthetic paid expectation replay',rule)['replay']
+    result.append('earned amount survives missing threshold and the patient payment state')
     doc=frappe.get_doc('CC Compensation Rule',rule);doc.value=999;reject(lambda:doc.save(ignore_permissions=True))
     reject(lambda:frappe.delete_doc('CC Professional Expectation',expected['name'],ignore_permissions=True))
     result.append('rule and historical professional expectation cannot be rewritten or deleted through generic APIs')
     native=frappe.get_all('Purchase Invoice',filters={'cc_center':center,'docstatus':1,'is_return':0},pluck='name')[0]
-    comparison=economics.compare(native,[expected['name']],'Synthetic explicit received invoice comparison')
-    assert comparison['state']=='OK' and economics.compare(native,[expected['name']],'Synthetic comparison retry')['replay']
-    assert economics.compare(native,[unresolved['name']],'Synthetic unknown comparison')['state']=='REVIEW'
-    reject(lambda:economics.compare(native,[expected['name'],missing['name']],'Synthetic double session rejection'))
-    position=economics.position(center,prac)
-    assert position['expected_amount'] is None and position['unresolved_count']>0
-    result.append('native received net amount comparison retains source drill-down and distinguishes OK REVIEW and unknown aggregate')
+    reject(lambda:economics.compare(native,[expected['name'],expected['name']],'Synthetic duplicate source'))
+    assert len(economics.position(center,prac)['sessions']) >= 2
+    result.append('administrative position retains immutable source-level facts')
     first=queue.refresh(center,'Synthetic condition detection');assert first['conditions']>0
     assert not queue.refresh(center,'Synthetic condition replay')['changed']
     items=queue.list_items(center);assert any(i.exception_type=='Incoming Invoice Review' for i in items)
-    name=next(i.name for i in items if i.exception_type=='Unresolved Bank Movement')
+    name=next(i.name for i in items if i.exception_type=='Incoming Invoice Review')
     due=now_utc().replace(tzinfo=None)+timedelta(days=2)
     managed=queue.manage(name,1,'Synthetic work assignment',assignee=fixture['secretary'],due_at=due,defer_until=due)
     assert managed['state']=='Deferred' and queue.manage(name,1,'Synthetic management replay',assignee=fixture['secretary'],due_at=due,defer_until=due)['replay']
@@ -54,10 +41,6 @@ def checks(fixture):
     prior=frappe.flags.get('cc_test_clock');frappe.flags.cc_test_clock=now_utc()+timedelta(days=3)
     queue.refresh(center,'Synthetic defer expiry');assert frappe.db.get_value('CC Admin Exception',name,'state')=='Assigned'
     frappe.flags.cc_test_clock=prior
-    from centrochange_core.finance.banking import cancel
-    ref=frappe.db.get_value('CC Admin Exception',name,'reference_name');cancel(ref,'Synthetic underlying unresolved movement cancellation')
-    queue.refresh(center,'Synthetic resolved condition catchup');assert frappe.db.get_value('CC Admin Exception',name,'state')=='Closed'
-    reject(lambda:queue.manage(name,1,'Synthetic manual resurrection'))
     reject(lambda:queue.manage(items[0].name,1,'Synthetic unauthorized assignee',assignee=fixture['pro1']))
     reject(lambda:frappe.get_doc('CC Admin Exception',items[0].name).save(ignore_permissions=True))
     queue.catch_up()
@@ -72,7 +55,7 @@ def checks(fixture):
             frappe.get_doc('CC Professional Expectation',expected['name']).check_permission('read')
         else:
             reject(lambda:queue.list_items(center));reject(lambda:economics.position(center,prac))
-            for dt,n in [('CC Compensation Rule',rule),('CC Professional Expectation',expected['name']),('CC Professional Comparison',comparison['name']),('CC Admin Exception',items[0].name)]:
+            for dt,n in [('CC Compensation Rule',rule),('CC Professional Expectation',expected['name']),('CC Admin Exception',items[0].name)]:
                 reject(lambda:frappe.get_doc(dt,n).check_permission('read'))
         result.append('professional and read-only accountant professional economics and admin work mutation boundaries')
     frappe.set_user('Administrator')

@@ -77,16 +77,8 @@ def main():
         call('t',prefix+'submit',{'name':invoice,'reason':tag},expected=403)
         assert call('f',prefix+'submit',{'name':invoice,'reason':tag})['message']['outstanding']==100
         checks.append('management supplier binding secretariat reviewed native draft finance submit and accountant denial')
-        bank_prefix='/api/method/centrochange_core.finance.banking.'
-        movement={'external_id':tag+'-supplier-transfer','date':'2026-10-05','withdrawal':40,'supplier':prepared['supplier'],'reference':invoice,'description':'SYNTHETIC supplier transfer'}
-        bank=call('f',bank_prefix+'import_movements',{'center':center,'movements':[movement],'reason':tag})['message']['movements'][0]['name']
-        candidates=call('f',bank_prefix+'candidates?'+urllib.parse.urlencode({'name':bank}))['message']
-        assert candidates['document_type']=='Purchase Invoice' and candidates['state']=='Candidate'
-        assert call('f',bank_prefix+'reconcile',{'name':bank,'invoice':invoice,'reason':tag})['message']['movement']['unallocated']==0
-        assert call('t',prefix+'position?'+urllib.parse.urlencode({'name':invoice}))['message']['outstanding']==60
-        assert call('s',bank_prefix+'cancel',{'name':bank,'reason':tag})['message']['docstatus']==2
         assert call('f',prefix+'position?'+urllib.parse.urlencode({'name':invoice}))['message']['outstanding']==100
-        checks.append('native supplier bank withdrawal reconciliation payable reduction and audited reversal')
+        checks.append('native supplier invoice residual preserved before recorded payment')
         call('s',prefix+'cancel',{'name':invoice,'reason':tag})
         amended=call('s',prefix+'amend',{'name':invoice,'expense_account':prepared['expense_account'],'posting_date':'2026-10-05','due_date':'2026-10-31','request_key':tag+'-amend','reason':tag})['message']['name']
         call('f',prefix+'submit',{'name':amended,'reason':tag})

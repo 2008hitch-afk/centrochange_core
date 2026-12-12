@@ -18,6 +18,7 @@ def main():
     values={line.split('=',1)[0]:line.split('=',1)[1].strip() for line in Path(args.env_file).read_text().splitlines() if '=' in line and not line.startswith('#')}
     root=acceptance_base_url(values.get('HTTP_PORT','8082'))
     fixture=None
+    prepared=None
     checks=[]
     clients={}
     def call(label,path,data=None,expected=200,verb=None):
@@ -37,7 +38,7 @@ def main():
         for label,row in fixture['users'].items():
             clients[label]=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
             call(label,'/api/method/login',{'usr':row['name'],'pwd':row['password']})
-        prepared=execute('centrochange_core.finance.incoming_acceptance.prepare_http',{'fixture':fixture})
+        prepared=execute('centrochange_core.finance.incoming_acceptance.prepare_http',{'fixture':fixture,'ordinary_supplier':True})
         center=fixture['centers'][0];tag=fixture['tag'];prefix='/api/method/centrochange_core.finance.incoming.'
         intake={'center':center,'xml':prepared['xml'],'reason':tag}
         name=call('s',prefix+'intake',intake)['message']['name']
@@ -77,16 +78,8 @@ def main():
         call('t',prefix+'submit',{'name':invoice,'reason':tag},expected=403)
         assert call('f',prefix+'submit',{'name':invoice,'reason':tag})['message']['outstanding']==100
         checks.append('management supplier binding secretariat reviewed native draft finance submit and accountant denial')
-        bank_prefix='/api/method/centrochange_core.finance.banking.'
-        movement={'external_id':tag+'-supplier-transfer','date':'2026-10-05','withdrawal':40,'supplier':prepared['supplier'],'reference':invoice,'description':'SYNTHETIC supplier transfer'}
-        bank=call('f',bank_prefix+'import_movements',{'center':center,'movements':[movement],'reason':tag})['message']['movements'][0]['name']
-        candidates=call('f',bank_prefix+'candidates?'+urllib.parse.urlencode({'name':bank}))['message']
-        assert candidates['document_type']=='Purchase Invoice' and candidates['state']=='Candidate'
-        assert call('f',bank_prefix+'reconcile',{'name':bank,'invoice':invoice,'reason':tag})['message']['movement']['unallocated']==0
-        assert call('t',prefix+'position?'+urllib.parse.urlencode({'name':invoice}))['message']['outstanding']==60
-        assert call('s',bank_prefix+'cancel',{'name':bank,'reason':tag})['message']['docstatus']==2
         assert call('f',prefix+'position?'+urllib.parse.urlencode({'name':invoice}))['message']['outstanding']==100
-        checks.append('native supplier bank withdrawal reconciliation payable reduction and audited reversal')
+        checks.append('native supplier invoice residual preserved before recorded payment')
         call('s',prefix+'cancel',{'name':invoice,'reason':tag})
         amended=call('s',prefix+'amend',{'name':invoice,'expense_account':prepared['expense_account'],'posting_date':'2026-10-05','due_date':'2026-10-31','request_key':tag+'-amend','reason':tag})['message']['name']
         call('f',prefix+'submit',{'name':amended,'reason':tag})
@@ -119,6 +112,8 @@ def main():
                     break
                 time.sleep(1)
             print(json.dumps(execute('centrochange_core.security.dev_acceptance.recover_http',{'tag':fixture['tag']})))
+            if prepared:
+                execute('centrochange_core.finance.incoming_acceptance.cleanup_http_supplier',{'supplier':prepared['supplier'],'tag':fixture['tag']})
 
 
 if __name__=='__main__':

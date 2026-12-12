@@ -11,6 +11,9 @@ after_install = ["centrochange_core.security.install.configure", "centrochange_c
 before_migrate = ["centrochange_core.security.install.ensure_roles", "centrochange_core.finance.install.ensure_roles"]
 after_migrate = ["centrochange_core.security.install.configure", "centrochange_core.operations.install.configure", "centrochange_core.finance.install.configure"]
 after_migrate.append("centrochange_core.operations.client_landing.configure_existing_users")
+for lifecycle in (after_install, after_migrate):
+    lifecycle.append("centrochange_core.finance.incoming.install_fields")
+    lifecycle.append("centrochange_core.finance.invoice_settings.install_fields")
 # Frappe 16 syncs Scheduled Job Type before after_migrate. Disable the native
 # Healthcare daily status writer; CC automation.catch_up owns session lifecycle.
 after_migrate.append("centrochange_core.scheduling.native_scheduler.configure")
@@ -139,11 +142,9 @@ scheduler_events['cron']['*/5 * * * *'].append('centrochange_core.finance.admin_
 for dt,query in [('CC Fiscal Transaction','transaction_query'),('CC Fiscal Attempt','attempt_query')]:
     permission_query_conditions[dt]='centrochange_core.finance.fiscal.'+query
     has_permission[dt]='centrochange_core.finance.fiscal.permission'
-scheduler_events['cron']['*/5 * * * *'].append('centrochange_core.finance.sdi.catch_up')
 
 permission_query_conditions['CC TS Input Review']='centrochange_core.finance.ts.review_query'
 has_permission['CC TS Input Review']='centrochange_core.finance.fiscal.permission'
-scheduler_events['cron']['*/5 * * * *'].append('centrochange_core.finance.ts.catch_up')
 
 permission_query_conditions["CC Unpaid Threshold"]="centrochange_core.finance.professional_economics.threshold_query"
 has_permission["CC Unpaid Threshold"]="centrochange_core.finance.professional_economics.permission"
@@ -200,3 +201,5 @@ website_redirects = [{
     "redirect_http_status": 302,
     "forward_query_parameters": True,
 }]
+
+doc_events["Sales Invoice"]["before_insert"] = "centrochange_core.finance.invoice_settings.snapshot"

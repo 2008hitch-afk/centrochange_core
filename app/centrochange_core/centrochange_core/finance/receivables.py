@@ -17,7 +17,14 @@ def invoice(name,write=False):
     if not doc.cc_center:
         frappe.throw('Seleziona una fattura nativa gestita da Centro Change.',frappe.PermissionError)
     require_finance(doc.cc_center,write)
+    for center in invoice_centers(doc):
+        require_finance(center, write)
     return doc
+
+
+def invoice_centers(doc):
+    return {frappe.db.get_value('CC Economic Source Link', item.cc_economic_source, 'center')
+            for item in doc.items if item.cc_economic_source}
 
 
 def result(doc,replay=False):
@@ -37,9 +44,11 @@ def draft(sources,posting_date,due_date,request_key,reason):
     rows=[frappe.get_doc('CC Economic Source Link',name,for_update=True) for name in sources]
     for row in rows:
         require_finance(row.center,True)
-    contexts={(r.center,r.customer,r.company,r.currency) for r in rows}
+    if len({r.appointment for r in rows}) != len(rows):
+        frappe.throw('Ogni seduta può apparire una sola volta nella fattura.')
+    contexts={(r.customer,r.company,r.currency) for r in rows}
     if len(contexts)!=1 or rows[0].company!=company:
-        frappe.throw('Una fattura deve riferirsi a una sola sede, cliente, società e valuta.')
+        frappe.throw('Le sedute devono condividere intestatario fiscale, società e valuta.')
     fingerprint=sha256(serialize([sorted(sources),str(posting_date),str(due_date)]).encode()).hexdigest()
     existing=frappe.db.get_value('Sales Invoice',{'cc_request_key':key('invoice',request_key)},for_update=True)
     if existing:
@@ -48,9 +57,6 @@ def draft(sources,posting_date,due_date,request_key,reason):
             frappe.throw('La richiesta è già stata usata con dati diversi.')
         return result(doc,True)
     for row in rows:
-        from centrochange_core.finance.operational_receipts import has_allocation
-        if has_allocation(row.appointment):
-            frappe.throw('Incasso operativo presente: la fatturazione richiede prima una riconciliazione autorizzata.')
         current=frappe.db.get_value('Patient Appointment',row.appointment,['cc_economic_state','cc_revision','cc_settlement_revision'],as_dict=True,for_update=True)
         if row.economic_state!='Due' or current.cc_economic_state!='Due' or row.revision!=current.cc_revision or row.settlement_revision!=current.cc_settlement_revision:
             frappe.throw('Sono fatturabili solo sedute attualmente dovute: aggiorna le fonti non più valide.')
@@ -92,6 +98,8 @@ def submit(name,reason):
     with internal_write('cc_accounting_write'):
         doc.flags.ignore_permissions=True
         doc.submit()
+    from centrochange_core.finance.receipt_posting import apply_to_invoice
+    apply_to_invoice(doc, reason)
     append('RECEIVABLE_SUBMITTED',doc.doctype,doc.name,{'docstatus':0},{'docstatus':1,'total':doc.grand_total},reason)
     return result(doc)
 
@@ -150,6 +158,10 @@ def cancel(name,reason):
     lock(); require_synthetic(); doc=invoice(name,True)
     if doc.docstatus==2:
         return result(doc,True)
+    if not doc.is_return and frappe.db.sql('''select 1 from `tabPayment Entry Reference` r
+            join `tabPayment Entry` pe on pe.name=r.parent where r.reference_doctype='Sales Invoice'
+            and r.reference_name=%s and pe.docstatus=1 limit 1 for update''', name):
+        frappe.throw('Rettifica gli incassi collegati prima di annullare la fattura.')
     if doc.docstatus!=1:
         frappe.throw('Puoi annullare solo una fattura nativa contabilizzata.')
     with internal_write('cc_accounting_write'):
@@ -200,7 +212,7 @@ def protected(doc,method=None):
             frappe.throw('È obbligatorio un contesto contabile sintetico.')
         for item in doc.items:
             source=frappe.get_doc('CC Economic Source Link',item.cc_economic_source)
-            if (source.center,source.customer,source.company,source.currency)!=(doc.cc_center,doc.customer,doc.company,doc.currency) or item.item_code!=source.service_item or abs(item.qty)!=1 or item.rate!=source.price or item.cost_center!=source.cost_center:
+            if (source.customer,source.company,source.currency)!=(doc.customer,doc.company,doc.currency) or item.item_code!=source.service_item or abs(item.qty)!=1 or item.rate!=source.price or item.cost_center!=source.cost_center:
                 frappe.throw('La riga fattura deve conservare la fonte economica originale.')
 
 
@@ -216,7 +228,7 @@ def candidates(center,from_date,to_date):
         frappe.throw('Riduci il periodo contabile selezionato.')
     active={r[0] for r in frappe.db.sql('''select distinct s.appointment from `tabSales Invoice Item` i
         join `tabSales Invoice` p on p.name=i.parent join `tabCC Economic Source Link` s on s.name=i.cc_economic_source
-        where p.cc_center=%s and p.docstatus<2 and p.is_return=0''',(center,))}
+        where s.center=%s and p.docstatus<2 and p.is_return=0''',(center,))}
     return {'candidates':[r for r in rows if r.name not in active],'period':[start,end]}
 
 

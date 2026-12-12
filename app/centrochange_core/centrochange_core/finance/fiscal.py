@@ -16,6 +16,8 @@ def digest(value):return sha256(serialize(value).encode()).hexdigest()
 
 def guard():
     require_synthetic()
+    if not (frappe.conf.get('allow_tests') == 1 and frappe.conf.get('cc_fiscal_simulation_test') == 1):
+        frappe.throw('Le simulazioni SdI e TS sono riservate al Site isolato di collaudo.',frappe.PermissionError)
     if frappe.utils.cint(frappe.db.get_single_value('CC Finance Settings','simulation_only'))!=1:
         frappe.throw('È autorizzata soltanto la simulazione fiscale con dati sintetici.',frappe.PermissionError)
 
@@ -84,6 +86,7 @@ def permission(doc,user=None,ptype=None):return bool(ptype in ('read','select') 
 
 @frappe.whitelist(methods=['GET'])
 def records(center,domain):
+    guard()
     require_finance(center)
     if domain not in ('SDI','TS'):frappe.throw('Il tipo di simulazione fiscale non è supportato.')
     rows=current_rows('CC Fiscal Transaction',{'center':center,'domain':domain},fields=['name','direction','reference_doctype','reference_name','status','attempt_count','retryable','error_class','external_protocol','corrects'])

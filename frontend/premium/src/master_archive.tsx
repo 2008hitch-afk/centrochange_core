@@ -5,7 +5,7 @@ import { Button, Chip, DataTable, DateInput, Empty, Field, FormError, Heading, M
 
 type FieldType = 'text' | 'number' | 'date' | 'email' | 'select'
 type ArchiveField = { key: string; label: string; type?: FieldType; required?: boolean; options?: string[]; min?: number }
-type ArchiveKind = 'Sales Invoice' | 'Purchase Invoice' | 'Payment Entry' | 'Bank Transaction' | 'Patient' | 'Healthcare Practitioner' | 'Item' | 'Item Price' | 'Appointment Type' | 'CC Center Service' | 'CC Package Template'
+type ArchiveKind = 'Sales Invoice' | 'Purchase Invoice' | 'Payment Entry' | 'Patient' | 'Healthcare Practitioner' | 'Item' | 'Item Price' | 'Appointment Type' | 'CC Center Service' | 'CC Package Template'
 type Definition = { kind: ArchiveKind; label: string; group: string; id: string; fields: ArchiveField[] }
 
 const definitions: Definition[] = [
@@ -17,7 +17,6 @@ const definitions: Definition[] = [
   { kind: 'Sales Invoice', label: 'Fatture pazienti', group: 'Finanza', id: 'SINV', fields: [{ key: 'customer', label: 'Cliente', required: true }, { key: 'posting_date', label: 'Data documento', type: 'date', required: true }, { key: 'grand_total', label: 'Totale EUR', type: 'number', required: true, min: 0 }, { key: 'outstanding_amount', label: 'Residuo EUR', type: 'number', required: true, min: 0 }] },
   { kind: 'Purchase Invoice', label: 'Fatture professionisti', group: 'Finanza', id: 'PINV', fields: [{ key: 'supplier', label: 'Fornitore', required: true }, { key: 'posting_date', label: 'Data documento', type: 'date', required: true }, { key: 'grand_total', label: 'Totale EUR', type: 'number', required: true, min: 0 }, { key: 'outstanding_amount', label: 'Residuo EUR', type: 'number', required: true, min: 0 }] },
   { kind: 'Payment Entry', label: 'Pagamenti', group: 'Finanza', id: 'PAY', fields: [{ key: 'party', label: 'Soggetto', required: true }, { key: 'posting_date', label: 'Data pagamento', type: 'date', required: true }, { key: 'payment_type', label: 'Tipo', type: 'select', options: ['Receive', 'Pay'], required: true }, { key: 'paid_amount', label: 'Importo EUR', type: 'number', required: true, min: 0 }] },
-  { kind: 'Bank Transaction', label: 'Movimenti bancari', group: 'Finanza', id: 'BANK', fields: [{ key: 'date', label: 'Data movimento', type: 'date', required: true }, { key: 'reference_number', label: 'Riferimento', required: true }, { key: 'deposit', label: 'Entrata EUR', type: 'number', min: 0 }, { key: 'withdrawal', label: 'Uscita EUR', type: 'number', min: 0 }] }
 ]
 
 export const syntheticArchive = import.meta.env.DEV && import.meta.env.VITE_CC_SYNTHETIC_UI === '1'
@@ -34,7 +33,6 @@ const seed = (): Record<ArchiveKind, Row[]> => {
     'Sales Invoice': [{ name: 'SINV-DEMO-1', customer: 'Cliente di prova', posting_date: today, grand_total: 80, outstanding_amount: 20 }],
     'Purchase Invoice': [{ name: 'PINV-DEMO-1', supplier: 'Professionista di prova', posting_date: today, grand_total: 40, outstanding_amount: 10 }],
     'Payment Entry': [{ name: 'PAY-DEMO-1', party: 'Cliente di prova', posting_date: today, payment_type: 'Receive', paid_amount: 60 }],
-    'Bank Transaction': [{ name: 'BANK-DEMO-1', date: today, reference_number: 'PROVA-001', deposit: 60, withdrawal: 0 }]
   }
 }
 const labelValue = (field: ArchiveField, value: unknown) => field.type === 'date' ? displayDate(value) : field.type === 'number' && /amount|total|rate|deposit|withdrawal|snapshot/.test(field.key) ? money(value) : String(value ?? '—')
@@ -66,7 +64,6 @@ export function MasterArchive({ boot, financeBoot, center }: { boot: Boot; finan
       if (field.type === 'number' && value && (!Number.isFinite(Number(value)) || Number(value) < (field.min ?? 0))) return `Verifica ${field.label.toLocaleLowerCase('it-IT')}.`
       if (field.type === 'email' && value && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) return 'Inserisci un indirizzo email valido.'
     }
-    if (kind === 'Bank Transaction' && Number(draft.deposit || 0) > 0 && Number(draft.withdrawal || 0) > 0) return 'Indica un’entrata oppure un’uscita.'
     return ''
   }
   const save = () => {

@@ -101,7 +101,7 @@ class Audit09MasterDataSearchTest(ScopedApiTest):
             self.assertIn('or_filters', observed)
             self.assertEqual(observed['or_filters']['party'], ['like', '%CUS-001%'])
 
-    def test_reporting_records_paginated_and_over_500_all_three_doctypes(self):
+    def test_invoice_records_paginated_and_retired_bank_list_denied(self):
         from unittest.mock import patch
         self.guards.current_rows = lambda dt, filters, fields=None: []
         self.guards.centers = lambda: ['A']
@@ -124,10 +124,11 @@ class Audit09MasterDataSearchTest(ScopedApiTest):
             reporting = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(reporting)
 
+            with self.assertRaises(Invalid):
+                reporting.records('A','Bank Transaction',limit=10)
             for doctype, party_key in [
                 ('Sales Invoice', 'customer'),
                 ('Purchase Invoice', 'supplier'),
-                ('Bank Transaction', 'reference_number'),
             ]:
                 dataset = [
                     {

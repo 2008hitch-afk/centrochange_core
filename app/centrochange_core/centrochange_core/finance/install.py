@@ -10,7 +10,7 @@ def ensure_roles():
 
 def configure():
     ensure_roles()
-    frappe.db.set_single_value("CC Finance Settings","unpaid_compensation_policy","HC-0005 DECISION-054")
+    frappe.db.set_single_value("CC Finance Settings","unpaid_compensation_policy","Management Discretion")
     frappe.db.add_unique("CC Unpaid Threshold",["practitioner","sequence"],constraint_name="cc_unpaid_threshold_sequence")
     create_custom_fields({'Branch':[
         {'fieldname':'cc_company','label':'Accounting Company','fieldtype':'Link','options':'Company','read_only':1},
@@ -21,6 +21,8 @@ def configure():
         {'fieldname':'cc_request_key','label':'Idempotency Key','fieldtype':'Data','read_only':1,'unique':1},
         {'fieldname':'cc_request_hash','label':'Request Fingerprint','fieldtype':'Data','read_only':1}]
         for dt in ('Sales Invoice','Payment Entry','Purchase Invoice')}
+    fields['Payment Entry'].append({'fieldname':'cc_operational_receipt','label':'Incasso operativo di origine','fieldtype':'Link',
+        'options':'CC Operational Receipt','read_only':1,'unique':1,'no_copy':1})
     fields['Patient Appointment']=[{'fieldname':'cc_payment_terms_mode','label':'Payment Terms Snapshot','fieldtype':'Select','options':'Immediate\nMonth End\nSpecific Date','default':'Immediate','read_only':1},
         {'fieldname':'cc_payment_agreed_date','label':'Agreed Payment Date Snapshot','fieldtype':'Date','read_only':1}]
     fields['Bank Account']=[{'fieldname':'cc_center','label':'Centro Change Center','fieldtype':'Link','options':'Branch','read_only':1}]

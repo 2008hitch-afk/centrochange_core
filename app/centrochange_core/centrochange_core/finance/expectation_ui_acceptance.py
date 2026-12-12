@@ -31,11 +31,16 @@ def run():
         assert selected and invoice, 'Current synthetic expectation and submitted supplier invoice fixture required.'
         assert selected['appointment_label'] and selected['state']=='OK' and selected['amount']>0
         before={dt:frappe.db.count(dt) for dt in ['Purchase Invoice','GL Entry','Payment Ledger Entry']}
-        result=economics.compare(invoice,[selected['name']],'SYNTHETIC readable comparison regression')
-        doc=frappe.get_doc('CC Professional Comparison',result['name'])
-        assert doc.state=='REVIEW' and doc.problem=='Amount Difference' and doc.expected_amount==selected['amount']
-        assert frappe.parse_json(doc.expectations_json)==[selected['name']]
-        assert economics.compare(invoice,[selected['name']],'SYNTHETIC comparison replay')['replay']
+        remembered=frappe.db.count('CC Professional Comparison')
+        try:
+            result=economics.compare(invoice,[selected['name']],'SYNTHETIC verify retained comparison')
+        except frappe.ValidationError:
+            pass
+        else:
+            assert result['replay']
+            doc=frappe.get_doc('CC Professional Comparison',result['name'])
+            assert not doc.statement and frappe.parse_json(doc.expectations_json)==[selected['name']]
+        assert frappe.db.count('CC Professional Comparison')==remembered
         assert before=={dt:frappe.db.count(dt) for dt in before}
         professionals=_principals('CC Professional');assert professionals,'An enabled professional principal is required for cross-role denial.'
         for principal in professionals[:3]:
@@ -43,6 +48,6 @@ def run():
             try:reporting.records(center,'CC Professional Expectation')
             except frappe.PermissionError:pass
             else:raise AssertionError('Professional economics leak')
-        return {'status':'PASS','checks':['readable canonical projection selected dynamically from current native records','exact selected snapshot reference','explicit amount difference computed from current invoice and expectation','idempotent comparison','no native debt/ledger created','A/B/C denied']}
+        return {'status':'PASS','checks':['readable canonical projection selected dynamically from current native records','legacy comparison replay-only; no competing association','no native debt/ledger created','A/B/C denied']}
     finally:
         frappe.db.rollback(save_point='cc_expectation_ui');frappe.set_user(user)

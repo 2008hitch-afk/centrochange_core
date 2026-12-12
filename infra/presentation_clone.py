@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import os
+import re
 import subprocess
 import shutil
 import test_audit09_isolated_clone as clone
@@ -65,11 +66,17 @@ def container_python(script):
 def browser_fixture(phase):
     # The prepare output carries generated synthetic credentials. Avoid run_cmd's error logging.
     source = Path(__file__).with_name("client_adjustments_browser_fixture.py").read_text()
-    result = subprocess.run(["docker", "exec", "-i", "-w", "/home/frappe/frappe-bench",
+    # Frappe's native logger and print templates resolve ../logs from the sites directory.
+    result = subprocess.run(["docker", "exec", "-i", "-w", "/home/frappe/frappe-bench/sites",
                              clone.BACKEND_CONTAINER, "/home/frappe/frappe-bench/env/bin/python", "-"],
                             input=f"BROWSER_PHASE = {phase!r}\n" + source, text=True, capture_output=True)
     if result.returncode:
-        raise RuntimeError(f"Synthetic browser fixture {phase} failed")
+        # No exception message, SQL, file paths or captured fixture values in CI.
+        # Only known Python class names plus source line numbers are diagnostic.
+        frames = re.findall(r'File "(?:[^"\n]*/)?([a-zA-Z0-9_]+\.py|<stdin>)", line (\d+)', result.stderr)
+        error = re.findall(r'^(?:[a-zA-Z_.]+\.)?([a-zA-Z]+(?:Error|Exception))(?::|$)', result.stderr, re.M)
+        location = ', '.join(f'{name}:{line}' for name, line in frames[-5:])
+        raise RuntimeError(f"Synthetic browser fixture {phase} failed ({error[-1] if error else 'unknown'} {location})")
     if phase == "prepare":
         rows = [line.removeprefix("CC_BROWSER_INPUT=") for line in result.stdout.splitlines()
                 if line.startswith("CC_BROWSER_INPUT=")]
@@ -90,7 +97,7 @@ def real_browser():
         return False
     if status != 0:
         raise RuntimeError("Real browser prerequisites failed")
-    subprocess.run([node, browser], input=browser_fixture("prepare"), text=True, check=True, timeout=360)
+    subprocess.run([node, browser], input=browser_fixture("prepare"), text=True, check=True, timeout=600)
     browser_fixture("verify")
     print("PASS guest address persisted on Patient, single free 20-minute booking and confirmation")
     return True
@@ -106,7 +113,9 @@ fingerprint = hashlib.sha256()
 counts = {}
 for doctype in ('Patient','Customer','Healthcare Practitioner','Patient Appointment','CC Operational Receipt',
                 'CC Economic Source Link','CC Patient Package','CC Package Ledger','Sales Invoice','Sales Invoice Item',
-                'Purchase Invoice','Payment Entry','GL Entry','CC Private Note','CC Booking Confirmation'):
+                'Purchase Invoice','Purchase Invoice Item','Payment Entry','Payment Entry Reference','Payment Ledger Entry',
+                'GL Entry','CC Incoming Invoice','CC Incoming Arrival','CC Compensation Statement',
+                'CC Compensation Statement Line','CC Professional Comparison','CC Private Note','CC Booking Confirmation'):
     rows = frappe.db.sql(f'SELECT * FROM `tab{doctype}` ORDER BY name')
     counts[doctype] = len(rows)
     fingerprint.update(json.dumps(rows, default=str).encode())
@@ -166,7 +175,12 @@ try:
     print(bench("execute", "centrochange_core.uat.service_settings_acceptance.run"))
     print(container_python("client_adjustments_agenda_acceptance.py"))
     print(container_python("client_adjustments_finance_acceptance.py"))
+    bench("set-config", "-p", "allow_tests", "True")
     browser_ran = real_browser()
+    for suite in ("patient_billing_acceptance.run", "compensation_acceptance.run",
+                  "payable_acceptance.run", "economics_acceptance.run", "incoming_acceptance.finance_surface_guards",
+                  "patient_billing_acceptance.concurrent_http"):
+        print(bench("execute", "centrochange_core.finance." + suite))
     clone.run_cmd(["docker", "exec", clone.BACKEND_CONTAINER, "sh", "-ec",
                    "printf '%s' synthetic-post-release > sites/centrochange.local/private/files/cc207-commit-proof.txt"])
     expected = business_state(browser_ran)

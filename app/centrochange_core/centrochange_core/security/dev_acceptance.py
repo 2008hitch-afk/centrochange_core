@@ -302,12 +302,13 @@ def destroy_http(fixture):
 				frappe.db.set_value('CC Fiscal Transaction',source,'payload_file',None)
 				frappe.delete_doc('File',payload,ignore_permissions=True)
 	for source in groups['CC Incoming Invoice']:
-		payload=frappe.db.get_value('CC Incoming Invoice',source,'payload_file')
-		if payload:
+		# Each fixture-owned source can retain multiple private originals from different channels.
+		frappe.db.set_value('CC Incoming Invoice',source,'payload_file',None)
+		frappe.db.delete('CC Incoming Arrival',{'parenttype':'CC Incoming Invoice','parent':source})
+		for file in frappe.get_all('File',filters={'attached_to_doctype':'CC Incoming Invoice','attached_to_name':source},pluck='name'):
 			from centrochange_core.security.audit import internal_write
 			with internal_write('cc_fixture_file_cleanup'):
-				frappe.db.set_value('CC Incoming Invoice',source,'payload_file',None)
-				frappe.delete_doc('File',payload,ignore_permissions=True)
+				frappe.delete_doc('File',file,ignore_permissions=True)
 	groups['Supplier']=[name for name in (frappe.db.get_value('Healthcare Practitioner',prac,'supplier') for prac in fixture['practitioners']) if name]
 	groups['Cost Center']=[name for name in (frappe.db.get_value('Branch',center,'cc_cost_center') for center in fixture['centers']) if name]
 	groups['CC Settlement']=frappe.get_all('CC Settlement',filters={'appointment':['in',groups.get('Patient Appointment') or ['']]},pluck='name')
