@@ -498,3 +498,24 @@
 .report-donut {width:128px;height:128px;border-radius:50%;display:grid;place-items:center;margin:12px auto;}
 .report-donut span {width:80px;height:80px;border-radius:50%;background:white;display:grid;align-content:center;text-align:center;font-size:24px;font-weight:700;}
 .report-donut small {font-size:12px;font-weight:400;}
+
+/* Each date shares its time origin with the practitioner's hour axis. */
+.week-cell { position:relative }
+.week-cell .week-day-status { position:absolute; inset:4px 8px auto; max-height:54px; overflow:auto }
+.week-cell .week-sessions { position:absolute; top:66px; left:8px; right:8px; margin:0; background:repeating-linear-gradient(to bottom,transparent 0,transparent calc(var(--week-tick-height) - 1px),#eef3f7 calc(var(--week-tick-height) - 1px),#eef3f7 var(--week-tick-height)) }
+.week-slot { position:absolute; left:0; right:0; border-bottom:1px solid #eef3f7; pointer-events:none }
+.week-slot .week-add { position:absolute; right:0; bottom:0; margin:0; width:24px; height:24px; z-index:3; pointer-events:auto }
+.week-professional strong small { display:block; font-weight:400; color:#53657a }
+.week-event em { font-style:normal; font-weight:500; font-size:9px }
+.week-event.service-colored,.rbc-event.service-colored { background:color-mix(in srgb,var(--service-color) 25%,white)!important; color:#203346!important; border-left:3px solid var(--service-color)!important }
+.week-event.event-cancelled,.rbc-event.event-cancelled { text-decoration:line-through }
+.week-event.event-done,.rbc-event.event-done { border-bottom:1px double #4b7869 }
+
+.booking-address { border:0; margin:0; padding:0; min-width:0; display:grid; gap:12px }
+.booking-address legend { padding:0 0 8px; font-size:14px; font-weight:600 }
+.settings-choices,.settings-hours { border:1px solid #dfe7ef; border-radius:8px; padding:12px; margin:14px 0; min-width:0 }
+.settings-choices legend,.settings-hours legend { font-weight:600; padding:0 5px }
+.settings-choices label,.settings-check,.settings-flags label { display:inline-flex; align-items:center; gap:7px; margin:5px 16px 5px 0; font-size:14px }
+.settings-choices input,.settings-check input,.settings-flags input { width:16px; height:16px; margin:0 }
+.settings-hours-row { display:grid; grid-template-columns:minmax(0,1.3fr) repeat(2,minmax(0,1fr)) auto; gap:6px; align-items:end; margin-bottom:8px }
+.settings-hours-row input,.settings-hours-row select { width:100%; min-width:0 }

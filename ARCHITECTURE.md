@@ -4,6 +4,8 @@ Frappe/ERPNext/Marley are the authoritative backend; Premium React is the single
 
 The Vite application under `frontend/premium` builds separate workspace and public booking entry points. Frappe serves them from the same Site and supplies the workspace session and CSRF token. React calls the same-origin domain APIs. The scoped archive exposes five catalogues and four financial document lists. Patient and practitioner records open in their dedicated views.
 
+Branch represents a physical location on the same Frappe Site and database. Branch opening hours intersect native practitioner schedules. Each Patient Appointment stores its location, duration and price. The service editor writes Appointment Type, its selling Item, Item Price and center eligibility in one transaction. Patient residential address fields accept partial input and are separate from the billing Customer. [Product contract #211](https://github.com/2008hitch-afk/centrochange_core/issues/211).
+
 ## Native ownership
 
 Frappe owns authentication, User/Role primitives, permission hooks, private File storage, Communication/Notification Log, scheduler/queues and native backup. ERPNext owns Company, Customer, Supplier, Account, Cost Center, Item/Item Price/Price List, Mode of Payment, Sales Invoice, Purchase Invoice, Payment Entry, Bank/Bank Account/Bank Transaction, GL and Payment Ledger. Marley Healthcare owns the central Patient, Healthcare Practitioner identity, canonical Patient Appointment, Practitioner Schedule and Practitioner Availability. Branch is the shared center registry; explicit native Cost Center/Company mappings carry accounting context.

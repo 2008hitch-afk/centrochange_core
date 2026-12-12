@@ -115,7 +115,7 @@ def run_http_acceptance():
     booking_payload = {
         "route": "Marco", "mode": "sede",
         "first_name": "HTTP Synthetic", "last_name": "Guest",
-        "email": "cc11-http-guest@example.invalid", "sex": "Other",
+        "email": "cc11-http-guest@example.invalid", "postal_code": "00100",
         "appointment_date": free_slot["date"], "appointment_time": free_slot["time"],
         "request_key": "cc11-http-guest-key-1",
     }
@@ -170,7 +170,7 @@ def run_http_acceptance():
         "route": "Francesca", "mode": "online",
         "first_name": "Privacy Check", "last_name": "Guest",
         "email": "cc11-http-guest@example.invalid", # Already booked above!
-        "sex": "Female",
+        "house_number": "12/B",
         "appointment_date": free_slot_dup["date"], "appointment_time": free_slot_dup["time"],
         "request_key": "cc11-http-privacy-dup-key",
     }

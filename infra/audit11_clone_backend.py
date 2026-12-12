@@ -31,50 +31,13 @@ assert frappe.db.exists("CC Public Booking Route", other_route), "Expected other
 assert frappe.db.get_value("Branch", center, "cc_operational")
 price_list = frappe.db.get_value("Branch", center, "cc_price_list")
 assert price_list and frappe.db.get_value("Price List", price_list, "currency") == "EUR"
-assert frappe.db.get_value("CC Public Booking Route", original_route, "practitioner") == seed["practitioners"][0]
+assert frappe.db.get_value("CC Public Booking Route", original_route, "practitioner") not in seed["practitioners"]
 
 baseline_email_queue = frappe.db.count("Email Queue")
 checks = []
 try:
     cfg = frappe.get_site_config()
     types = cfg.get("cc_public_first_meeting_types")
-    if not types:
-        types = {}
-        for mode, label in (("sede", "in sede"), ("online", "online")):
-            item = frappe.get_doc({
-                "doctype": "Item",
-                "item_code": f"CC11-UAT-{mode.upper()}-20",
-                "item_name": f"CC11 UAT colloquio conoscitivo {label}",
-                "item_group": "Services",
-                "stock_uom": "Nos", "is_stock_item": 0, "is_sales_item": 1,
-            }).insert(ignore_permissions=True)
-            appointment_type = frappe.get_doc({
-                "doctype": "Appointment Type",
-                "appointment_type": f"CC11 UAT 20 MIN {mode.upper()}",
-                "allow_booking_for": "Practitioner",
-                "default_duration": 20, "cc_service_item": item.name, "cc_first_meeting": 1,
-            }).insert(ignore_permissions=True)
-            frappe.get_doc({
-                "doctype": "Item Price", "item_code": item.name,
-                "price_list": price_list, "price_list_rate": 0,
-                "currency": "EUR", "valid_from": "2020-01-01",
-            }).insert(ignore_permissions=True)
-            frappe.get_doc({
-                "doctype": "CC Center Service", "center": center,
-                "appointment_type": appointment_type.name, "enabled": 1,
-            }).insert(ignore_permissions=True)
-            types[mode] = appointment_type.name
-        site_config_path = frappe.get_site_path("site_config.json")
-        with open(site_config_path, "r", encoding="utf-8") as f:
-            cfg = json.load(f)
-        cfg["cc_public_first_meeting_types"] = types
-        with open(site_config_path, "w", encoding="utf-8") as f:
-            json.dump(cfg, f, indent=2)
-        frappe.get_doc({
-            "doctype": "CC Public Booking Route", "route": other_route,
-            "center": center, "practitioner": seed["practitioners"][1],
-            "appointment_type": types["sede"], "enabled": 1,
-        }).insert(ignore_permissions=True)
     assert len(set(types.values())) == 2
     frappe.conf.cc_public_first_meeting_types = types
 
@@ -93,10 +56,14 @@ try:
             assert projection["slots"], f"No free slot for {director}/{mode} on synthetic next Monday"
             slot = projection["slots"][0]
             email = f"cc11-{director.lower()}-{mode}@example.invalid"
+            address = {}
+            if director == "Marco":
+                address = {"street": "Via Sintetica", "house_number": "12/B", "postal_code": "00100",
+                           "city": "Comune di prova", "province": "bg"} if mode == "sede" else {"city": "Comune di prova"}
             payload = {
                 "route": director, "mode": mode,
                 "first_name": "CC11 Synthetic", "last_name": "Guest",
-                "email": email, "sex": "Other",
+                "email": email, **address,
                 "appointment_date": slot["date"],
                 "appointment_time": slot["time"],
                 "request_key": f"cc11-{director}-{mode}",
@@ -111,6 +78,12 @@ try:
                 checks.append("replay_one_appointment_one_confirmation")
             frappe.set_user("Administrator")
             doc = frappe.get_doc("Patient Appointment", result["name"])
+            patient = frappe.get_doc("Patient", doc.patient)
+            assert not patient.sex
+            for field in ("street", "house_number", "postal_code", "city", "province"):
+                expected = address.get(field, "")
+                assert (patient.get("cc_address_" + field) or "") == (expected.upper() if field == "province" else expected)
+            assert "cc_address" not in json.dumps(result) and "Via Sintetica" not in json.dumps(result)
             assert doc.appointment_type == types[mode]
             assert int(float(doc.duration)) == 20 and float(doc.cc_price_snapshot) == 0
             assert mode in doc.cc_service_label.casefold()

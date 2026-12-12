@@ -1,5 +1,9 @@
 # Centro Change — Stato operativo
 
+## Adeguamenti cliente
+
+La [Issue #211](https://github.com/2008hitch-afk/centrochange_core/issues/211) coordina la candidata multisede, i collaudi e la ricevuta di rilascio. Il punto di partenza verificato è `f7f4d39` su main e `79d5856` in UAT. L’accettazione finale dell’interfaccia spetta all’Owner.
+
 ## Baseline pre-consegna
 
 La [baseline UAT](RUNTIME-BASELINE.md) identifica la revisione applicativa, l’immagine effettivamente servita e gli asset Premium React. Il [rapporto #207](https://github.com/2008hitch-afk/centrochange_core/issues/207#issuecomment-7622910619) raccoglie le misure e le verifiche di rilascio. Il tracker di prodotto resta [#156](https://github.com/2008hitch-afk/centrochange_core/issues/156).

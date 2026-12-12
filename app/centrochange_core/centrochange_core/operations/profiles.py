@@ -26,8 +26,7 @@ def _atomic_provision(function):
 def _patient(center, doc, allow_historical=False):
     require_center(center)
     active=bool(frappe.db.exists('CC Patient Assignment', {'patient': doc.name, 'center': center, 'active': 1}))
-    if not active and not (allow_historical and is_manager() and
-            frappe.db.exists('CC Patient Assignment', {'patient': doc.name, 'center': center})):
+    if not active and not (allow_historical and is_manager()):
         frappe.throw('Paziente non disponibile per questo centro', frappe.PermissionError)
     if not is_manager() and (doc.name, center) not in patient_contexts():
         frappe.throw('Paziente non disponibile per questo centro', frappe.PermissionError)
@@ -48,19 +47,17 @@ def patients(center, limit=50, offset=0, search=''):
     limit, offset = page(limit, offset)
     require_center(center)
     search = bounded(search, 'Ricerca', 100, required=False)
-    filters = {'center': center}
+    filters = {}
     if not is_manager():
-        filters['active'] = 1
-    allowed = frappe.get_all('CC Patient Assignment', filters=filters, pluck='patient')
-    if not is_manager():
-        allowed = list(set(allowed) & {p for p, c in patient_contexts() if c == center})
+        allowed = sorted(patient for patient, assigned_center in patient_contexts() if assigned_center == center)
+        filters['name'] = ['in', allowed or ['']]
     options = {}
     if search:
         needle = '%' + search.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%'
         options['or_filters'] = {field: ['like', needle] for field in ('patient_name', 'first_name', 'last_name', 'email', 'name')}
     # Secretariat/Professional have document-scoped hooks, not a broad native list grant.
     lookup = frappe.get_list if is_manager() else frappe.get_all
-    rows = lookup('Patient', filters={'name': ['in', allowed or ['']]},
+    rows = lookup('Patient', filters=filters,
                   fields=['name', 'patient_name', 'first_name', 'last_name', 'email', 'modified'],
                   order_by='patient_name,name', start=offset, page_length=limit + 1, **options)
     row_names = [row.name if hasattr(row, 'name') else row['name'] for row in rows[:limit]]
@@ -83,7 +80,8 @@ def patient_detail(center, name):
         customer = doc.get('customer')
         fiscal = {'fiscal_customer': customer, 'fiscal_payer_external': bool(doc.get('cc_external_payer')),
                   'fiscal_customer_label': frappe.db.get_value('Customer',customer,'customer_name') if customer else None}
-    return {**{field: doc.get(field) for field in ('name', 'patient_name', 'first_name', 'last_name', 'email', 'mobile', 'phone', 'modified')},
+    return {**{field: doc.get(field) for field in ('name', 'patient_name', 'first_name', 'last_name', 'email', 'mobile', 'phone', 'modified',
+                        'cc_address_street', 'cc_address_house_number', 'cc_address_postal_code', 'cc_address_city', 'cc_address_province')},
             **({'cc_ts_preference': doc.get('cc_ts_preference')} if is_manager() else {}), **fiscal,
             'active_assignment':active}
 

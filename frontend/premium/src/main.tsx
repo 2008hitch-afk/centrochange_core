@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { CalendarDays, UsersRound, Clock3, ChartNoAxesCombined, WalletCards, Bell, Menu, LogOut, ChevronDown, PanelLeftClose, X, Settings2, History, BookOpen, Archive } from 'lucide-react'
+import { CalendarDays, UsersRound, Clock3, ChartNoAxesCombined, WalletCards, Bell, Menu, LogOut, ChevronDown, PanelLeftClose, X, Settings2, History, BookOpen, MapPin, Archive } from 'lucide-react'
 import { type Boot, type FinanceBoot, ops, finance, call } from './api'
+import { ServiceSettings } from './service_settings'
 import { Agenda, Patients, Professionals, ServiceCatalog, Availability, Reports, FinanceView, Access, Notifications } from './views'
 import { AuditLog } from './audit_log'
 import { ReportDashboard } from './report_dashboard'
@@ -11,12 +12,12 @@ import { configureDemoLabels } from './demo_labels'
 import { centerName } from './display_names'
 import './style.css'
 
-export type View = 'Agenda' | 'Pazienti' | 'Professionisti' | 'Servizi' | 'Disponibilità' | 'Report' | 'Finanza' | 'Archivi' | 'Gestione accessi' | 'Registro modifiche' | 'Notifiche'
+export type View = 'Agenda' | 'Pazienti' | 'Professionisti' | 'Servizi' | 'Sedi' | 'Disponibilità' | 'Report' | 'Finanza' | 'Archivi' | 'Gestione accessi' | 'Registro modifiche' | 'Notifiche'
 const icons: Record<View, React.ReactNode> = {
-  Agenda: <CalendarDays />, Pazienti: <UsersRound />, Professionisti: <UsersRound />, Servizi: <BookOpen />, Disponibilità: <Clock3 />, Report: <ChartNoAxesCombined />,
+  Agenda: <CalendarDays />, Pazienti: <UsersRound />, Professionisti: <UsersRound />, Servizi: <BookOpen />, Sedi:<MapPin />, Disponibilità: <Clock3 />, Report: <ChartNoAxesCombined />,
   Finanza: <WalletCards />, Archivi: <Archive />, 'Gestione accessi': <Settings2 />, 'Registro modifiche': <History />, Notifiche: <Bell />
 }
-const allViews: View[] = ['Agenda', 'Pazienti', 'Professionisti', 'Servizi', 'Disponibilità', 'Report', 'Finanza', 'Archivi', 'Gestione accessi', 'Registro modifiche', 'Notifiche']
+const allViews: View[] = ['Agenda', 'Pazienti', 'Professionisti', 'Servizi', 'Sedi', 'Disponibilità', 'Report', 'Finanza', 'Archivi', 'Gestione accessi', 'Registro modifiche', 'Notifiche']
 function fromHash(): View {
   try {
     const raw = decodeURIComponent(location.hash.slice(1))
@@ -35,6 +36,7 @@ function App() {
   const [financeBoot, setFinanceBoot] = useState<FinanceBoot | null>(null)
   const [reportPatient, setReportPatient] = useState<string | undefined>(undefined)
   const [center, setCenter] = useState(() => new URLSearchParams(location.search).get('center') ?? '')
+  const [agendaScope,setAgendaScope] = useState(()=>new URLSearchParams(location.search).get('center') || '*')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [mobileOpen, setMobileOpen] = useState(false)
@@ -81,13 +83,13 @@ function App() {
   useEffect(() => {
     const onPopState = () => {
       const next = new URLSearchParams(location.search).get('center')
-      if (next && next !== center) { hydratedCenter.current = ''; setLoading(true); setBoot(null); setFinanceBoot(null); setCenter(next) }
+      if (next && next !== center) { hydratedCenter.current = ''; setLoading(true); setBoot(null); setFinanceBoot(null); setAgendaScope(next); setCenter(next) }
     }
     addEventListener('popstate', onPopState)
     return () => removeEventListener('popstate', onPopState)
   }, [center])
   const roles = boot?.roles ?? []
-  const available = allViews.filter(v => v === 'Report' ? !!boot || !!financeBoot : v === 'Finanza' ? !!financeBoot : v === 'Archivi' ? syntheticArchive ? (roles.includes('CC Manager') || !!financeBoot?.can_write) : (roles.includes('CC Manager') && !!boot) || !!financeBoot : v === 'Notifiche' ? roles.includes('CC Manager') || roles.includes('CC Professional') || roles.includes('CC Secretariat') : ['Gestione accessi', 'Registro modifiche'].includes(v) ? roles.includes('CC Manager') : !!boot)
+  const available = allViews.filter(v => v === 'Report' ? !!boot || !!financeBoot : v === 'Finanza' ? !!financeBoot : v === 'Archivi' ? syntheticArchive ? (roles.includes('CC Manager') || !!financeBoot?.can_write) : (roles.includes('CC Manager') && !!boot) || !!financeBoot : v === 'Sedi' ? roles.includes('CC Manager') : v === 'Notifiche' ? roles.includes('CC Manager') || roles.includes('CC Professional') || roles.includes('CC Secretariat') : ['Gestione accessi', 'Registro modifiche'].includes(v) ? roles.includes('CC Manager') : !!boot)
   const isPureProfessional = roles.includes('CC Professional') && !roles.includes('CC Manager') && !roles.includes('CC Secretariat') && !financeBoot?.can_write
   const adminViews = isPureProfessional ? ['Finanza', 'Gestione accessi', 'Registro modifiche'] : ['Finanza', 'Archivi', 'Gestione accessi', 'Registro modifiche']
   const currentView = available.includes(view) ? view : !boot && financeBoot ? 'Finanza' : available[0]
@@ -114,10 +116,12 @@ function App() {
   const centers = boot?.centers?.length ? boot.centers : financeBoot?.centers ?? []
   configureDemoLabels(boot, financeBoot)
   const switchView = (next: View) => {
+    if (currentView === 'Agenda' && next !== 'Agenda' && agendaScope !== '*' && agendaScope !== center) changeCenter(agendaScope)
     setReportPatient(undefined)
     const url = new URL(location.href); url.searchParams.delete('patient'); url.searchParams.delete('tab'); url.searchParams.delete('practitioner'); url.searchParams.delete('archive'); url.searchParams.delete('archive_record'); url.searchParams.delete('archive_kind'); url.hash = encodeURIComponent(next); history.pushState(null, '', url); dispatchEvent(new HashChangeEvent('hashchange')); setView(next); setMobileOpen(false); setUserMenuOpen(false); setError(''); setNotice(''); if (mobileOpen) requestAnimationFrame(() => document.getElementById('main')?.focus())
   }
-  const openPatientPayments = (patientId: string) => {
+  const openPatientPayments = (patientId: string, site:string) => {
+    if(site !== center) changeCenter(site)
     const url = new URL(location.href)
     url.searchParams.set('patient', patientId)
     url.searchParams.set('tab', 'Pagamenti')
@@ -136,7 +140,7 @@ function App() {
   }
   const feedback = (message: string, fail = false) => { if (fail) setError(message); else { setNotice(message); setError('') } }
   const refreshBoot = async () => { if (!center) return; const fresh = await ops<Boot>('workspace.bootstrap', { center }); setBoot(uiCapabilities(fresh)) }
-  const changeCenter = (next: string) => { if (next === center) return; const url = new URL(location.href); url.searchParams.set('center', next); url.searchParams.delete('patient'); url.searchParams.delete('tab'); url.searchParams.delete('practitioner'); url.searchParams.delete('archive'); url.searchParams.delete('archive_record'); url.searchParams.delete('archive_kind'); history.replaceState(null, '', url); hydratedCenter.current = ''; setBoot(null); setFinanceBoot(null); setCenter(next) }
+  const changeCenter = (next: string) => { setAgendaScope(next); if (next === '*' || next === center) return; const url = new URL(location.href); url.searchParams.set('center', next); url.searchParams.delete('patient'); url.searchParams.delete('tab'); url.searchParams.delete('practitioner'); url.searchParams.delete('archive'); url.searchParams.delete('archive_record'); url.searchParams.delete('archive_kind'); history.replaceState(null, '', url); hydratedCenter.current = ''; setBoot(null); setFinanceBoot(null); setCenter(next) }
   const logout = async () => {
     setLoggingOut(true); setUserMenuOpen(false)
     try { await call('logout', {}, true); location.replace('/login?redirect-to=/premium') }
@@ -154,15 +158,16 @@ function App() {
     </aside>
     {mobileOpen && <button className="scrim" aria-label="Chiudi menu" onClick={() => { setMobileOpen(false); requestAnimationFrame(() => menuToggle.current?.focus()) }} />}
     <div className="workspace" inert={mobileViewport && mobileOpen}>
-      <header className="topbar"><button ref={menuToggle} className="icon-button menu-toggle" aria-label="Apri menu" aria-expanded={mobileOpen} onClick={() => setMobileOpen(true)}><Menu /></button><div className="breadcrumbs"><span>Area operativa</span><span className="breadcrumb-slash">/</span><strong>{currentView}</strong></div><div className="top-actions">{centers.length === 1 ? <div className="center-selector center-context" aria-label={`Sede operativa: ${centerName(centers[0])}`}><span className="center-badge">{centerName(centers[0])}</span></div> : centers.length > 1 ? <label className="center-selector"><span className="sr-only">Centro</span><select value={center} onChange={e => changeCenter(e.target.value)}>{centers.map(c => <option key={c.name} value={c.name}>{centerName(c)}</option>)}</select><ChevronDown /></label> : null}<div className="user-menu"><button className="top-avatar" aria-label="Menu utente" aria-expanded={userMenuOpen} onClick={() => setUserMenuOpen(open => !open)}>CC</button>{userMenuOpen && <div className="user-menu-panel"><strong>Centro Change</strong><span>Area riservata</span><button disabled={loggingOut} onClick={() => void logout()}><LogOut /> Esci</button></div>}</div></div></header>
+      <header className="topbar"><button ref={menuToggle} className="icon-button menu-toggle" aria-label="Apri menu" aria-expanded={mobileOpen} onClick={() => setMobileOpen(true)}><Menu /></button><div className="breadcrumbs"><span>Area operativa</span><span className="breadcrumb-slash">/</span><strong>{currentView}</strong></div><div className="top-actions">{centers.length === 1 ? <div className="center-selector center-context" aria-label={`Sede operativa: ${centerName(centers[0])}`}><span className="center-badge">{centerName(centers[0])}</span></div> : centers.length > 1 ? <label className="center-selector"><span className="sr-only">{currentView==='Agenda'?'Sede agenda':'Centro'}</span><select value={currentView==='Agenda'?agendaScope:center} onChange={e => currentView === 'Agenda' ? setAgendaScope(e.target.value) : changeCenter(e.target.value)}>{currentView==='Agenda' && <option value="*">Tutte le sedi</option>}{centers.map(c => <option key={c.name} value={c.name}>{centerName(c)}</option>)}</select><ChevronDown /></label> : null}<div className="user-menu"><button className="top-avatar" aria-label="Menu utente" aria-expanded={userMenuOpen} onClick={() => setUserMenuOpen(open => !open)}>CC</button>{userMenuOpen && <div className="user-menu-panel"><strong>Centro Change</strong><span>Area riservata</span><button disabled={loggingOut} onClick={() => void logout()}><LogOut /> Esci</button></div>}</div></div></header>
       <main id="main" className="content" tabIndex={-1}>
         {loading && <div className="loading-state" role="status"><div className="skeleton heading-skeleton" /><div className="skeleton wide-skeleton" /><div className="skeleton panel-skeleton" /></div>}
         {error && <div className="alert error" role="alert"><span>{error}</span><button onClick={() => setError('')} aria-label="Chiudi errore"><X /></button></div>}
         {notice && <div className="alert success" role="status"><span>{notice}</span><button onClick={() => setNotice('')} aria-label="Chiudi avviso"><X /></button></div>}
-        {!loading && currentView === 'Agenda' && boot && <Agenda boot={boot} center={center} feedback={feedback} refreshBoot={refreshBoot} financeBoot={financeBoot} onOpenPatientPayments={openPatientPayments} />}
+        {!loading && currentView === 'Agenda' && boot && <Agenda key={center} boot={boot} center={center} agendaCenter={centers.length>1 ? agendaScope : center} feedback={feedback} refreshBoot={refreshBoot} financeBoot={financeBoot} onOpenPatientPayments={openPatientPayments} />}
         {!loading && currentView === 'Pazienti' && boot && <Patients key={center} boot={boot} center={center} feedback={feedback} refreshBoot={refreshBoot} financeBoot={financeBoot} onOpenReport={openDetailedReports} />}
         {!loading && currentView === 'Professionisti' && boot && <Professionals key={center} boot={boot} center={center} />}
-        {!loading && currentView === 'Servizi' && boot && <ServiceCatalog boot={boot} center={center} />}
+        {!loading && currentView === 'Servizi' && boot && <ServiceCatalog boot={boot} center={center} feedback={feedback} refreshBoot={refreshBoot} />}
+        {!loading && currentView === 'Sedi' && boot && <ServiceSettings sites center={center} feedback={feedback} onSaved={refreshBoot} />}
         {!loading && currentView === 'Disponibilità' && boot && <Availability boot={boot} center={center} feedback={feedback} />}
         {!loading && currentView === 'Report' && boot && <Reports boot={boot} center={center} feedback={feedback} financeBoot={financeBoot} initialPatient={reportPatient} />}
         {!loading && currentView === 'Report' && !boot && financeBoot && <ReportDashboard financeOnly boot={{center, centers: financeBoot.centers, patients: [], practitioners: [], services: [], packages: [], payment_methods: [], roles: []}} financeBoot={financeBoot} center={center} feedback={feedback} />}

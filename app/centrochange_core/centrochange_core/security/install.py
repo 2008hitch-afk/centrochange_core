@@ -68,6 +68,13 @@ def configure():
 		{"fieldname":"cc_center", "label":"Centro Change Center", "fieldtype":"Link", "options":"Branch"},
 	]})
 	create_custom_fields({'Patient':[{'fieldname':name,'label':label,'fieldtype':'Data','read_only':1,'hidden':1,**extra} for name,label,extra in [('cc_intake_key','Controlled Intake Key',{'unique':1}),('cc_intake_hash','Controlled Intake Payload Hash',{})]]})
+	create_custom_fields({'Patient': [
+		{'fieldname': 'cc_address_' + field, 'label': label, 'fieldtype': 'Data', 'no_copy': 1}
+		for field, label in (('street', 'Via'), ('house_number', 'Numero civico'),
+			('postal_code', 'CAP'), ('city', 'Comune'), ('province', 'Provincia'))
+	]})
+	# Healthcare requires gender by default. PatientMixin retains the internal intake rule.
+	ensure_property_setter("Patient", "sex", "reqd", 0, "Check")
 	# Healthcare can update a linked Customer on every Patient.save().
 	# Unknown legacy links remain read-only until explicitly confirmed.
 	create_custom_fields({'Patient':[

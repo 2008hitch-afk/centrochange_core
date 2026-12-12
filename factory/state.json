@@ -3,14 +3,14 @@
   "sop_version": "1.1",
   "project_id": "CENTROCHANGE-HC-0005",
   "handoff_ref": "github:2008hitch-afk/hitch-client-discovery/clients/HC-0005/CLIENT-CONTEXT-MANIFEST.yaml",
-  "notice": "Brownfield adoption. Historical goals and decisions remain in GitHub/HITCH; no historical goals are silently migrated. No new AUDIT-11 authorization is implied.",
+  "notice": "Il mandato operativo corrente è #211. I tracker #156 e #201 conservano i perimetri precedenti e le relative verifiche aperte.",
   "goals": [
     {
       "id": "AUDIT-11",
       "title": "Primo incontro pubblico gratuito, sede/online, Marco/Francesca",
       "outcome": "Ospite prenota solo colloquio conoscitivo gratuito 20 minuti; Direzione gestisce seduta successiva",
       "type": "FEATURE",
-      "status": "ACTIVE",
+      "status": "BLOCKED",
       "issue_ref": "github:2008hitch-afk/centrochange_core/issues/201",
       "authorization_ref": "github:2008hitch-afk/centrochange_core/issues/201",
       "dependencies": [],
@@ -22,7 +22,9 @@
       },
       "result_report": "",
       "commit_sha": "",
-      "risk_flags": [],
+      "risk_flags": [
+        "COLLAUDO_OWNER_RESIDUO"
+      ],
       "approvals": {},
       "implementer": "ChatGPT-assisted isolated branch; independent reviewer pending",
       "ui_impact": "YES",
@@ -41,7 +43,7 @@
       "title": "Semplificazione operativa pre-demo",
       "outcome": "Incassi cumulativi e parziali, accesso diretto e prenotazioni senza blocco per insoluti ordinari",
       "type": "FEATURE",
-      "status": "ACTIVE",
+      "status": "BLOCKED",
       "issue_ref": "github:2008hitch-afk/centrochange_core/issues/156",
       "authorization_ref": "github:2008hitch-afk/centrochange_core/issues/156#issuecomment-6627551926",
       "dependencies": [],
@@ -74,7 +76,9 @@
       },
       "result_report": "docs/qa/ISSUE-156-VERIFICATION.md",
       "commit_sha": "",
-      "risk_flags": [],
+      "risk_flags": [
+        "COLLAUDO_OWNER_RESIDUO"
+      ],
       "approvals": {},
       "implementer": "Codex; independent review requested separately",
       "ui_impact": "YES",
@@ -87,6 +91,77 @@
         "NOTIFICATIONS",
         "SERVICE_CATALOG",
         "FINANCE_SUMMARY"
+      ],
+      "uat_results": [],
+      "uat_report": "",
+      "owner_ui_acceptance": []
+    },
+    {
+      "id": "CLIENT-211",
+      "title": "Pazienti, servizi, sedi e agenda unica",
+      "outcome": "Il centro configura sedi e servizi, assegna pazienti e prenota in sicurezza nelle due sedi; il Guest prenota soltanto il colloquio gratuito.",
+      "type": "FEATURE",
+      "status": "ACTIVE",
+      "issue_ref": "github:2008hitch-afk/centrochange_core/issues/211",
+      "authorization_ref": "github:2008hitch-afk/centrochange_core/issues/211",
+      "dependencies": [],
+      "acceptance": [
+        {
+          "id": "PATIENTS",
+          "description": "Accessi e assegnazioni senza effetti retroattivi",
+          "status": "PENDING"
+        },
+        {
+          "id": "CATALOG",
+          "description": "Catalogo nativo, visibilità, colori e snapshot",
+          "status": "PENDING"
+        },
+        {
+          "id": "PUBLIC",
+          "description": "Solo incontro gratuito, indirizzo facoltativo e genere assente",
+          "status": "PENDING"
+        },
+        {
+          "id": "CENTERS",
+          "description": "Sedi, orari e sede di riferimento con storico",
+          "status": "PENDING"
+        },
+        {
+          "id": "AGENDA",
+          "description": "Permessi, filtri, collisioni, più e weekend",
+          "status": "PENDING"
+        },
+        {
+          "id": "REGRESSION",
+          "description": "Browser e Frappe sintetico, incassi pacchetti fatture e note",
+          "status": "PENDING"
+        },
+        {
+          "id": "RELEASE",
+          "description": "Review, CI, checkpoint e smoke UAT",
+          "status": "PENDING"
+        }
+      ],
+      "tests": [],
+      "skill_runs": {},
+      "review": {
+        "status": "PENDING"
+      },
+      "result_report": "",
+      "commit_sha": "",
+      "risk_flags": [],
+      "approvals": {},
+      "implementer": "Codex orchestratore con agenti modello, backend e Premium",
+      "ui_impact": "YES",
+      "ui_rationale": "Stessa interfaccia Premium con selezione sede, catalogo configurabile, disponibilità e indirizzo Guest.",
+      "ui_identity_change": "NO",
+      "ui_design_contract": "",
+      "ui_interfaces": [
+        "WEEKLY_AGENDA",
+        "PATIENT_DETAIL",
+        "SERVICE_CATALOG",
+        "CENTER_SETTINGS",
+        "PUBLIC_FIRST_MEETING"
       ],
       "uat_results": [],
       "uat_report": "",

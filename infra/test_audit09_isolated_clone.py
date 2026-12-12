@@ -248,14 +248,19 @@ with open(cfg_path, 'r', encoding='utf-8') as f:
 cfg['cc_public_first_meeting_types'] = types
 with open(cfg_path, 'w', encoding='utf-8') as f:
     json.dump(cfg, f, indent=2)
+# Only this isolated AUDIT-11 fixture uses its two routes. Keep ordinary users ordinary.
+from centrochange_core.operations.directors import provision
+from centrochange_core.scheduling.availability import set_schedule
+frappe.conf.cc_public_first_meeting_types = types
+assert frappe.conf.get('cc_synthetic_dev') == 1 and seed['tag'] == 'CC-HTTP-UAT0000001'
 orig_route = seed['catalog']['CC Public Booking Route'][0]
-other_route = 'Francesca' if orig_route == 'Marco' else 'Marco'
-if not frappe.db.exists('CC Public Booking Route', other_route):
-    frappe.get_doc({
-        'doctype': 'CC Public Booking Route', 'route': other_route,
-        'center': center, 'practitioner': seed['practitioners'][1],
-        'appointment_type': types['sede'], 'enabled': 1,
-    }).insert(ignore_permissions=True)
+assert frappe.db.get_value('CC Public Booking Route', orig_route, 'practitioner') == seed['practitioners'][0]
+frappe.delete_doc('CC Public Booking Route', orig_route)
+for route in ('Marco', 'Francesca'):
+    director = provision(center, route, route.lower() + '.direzione@example.invalid',
+                         'cc11-ci-director-' + route, 'Collaudo isolato sintetico')
+    set_schedule(director['name'], center, [{'day': 'Monday', 'from_time': '09:00:00',
+                 'to_time': '12:00:00'}], 'Collaudo isolato sintetico')
 frappe.db.commit()
 """
         run_cmd(['docker', 'exec', '-i', '-w', '/home/frappe/frappe-bench', BACKEND_CONTAINER, 'env/bin/python', '-'], input_str=audit11_seed)

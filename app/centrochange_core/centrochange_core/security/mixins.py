@@ -36,6 +36,8 @@ class PatientMixin:
 		from centrochange_core.scheduling.public_booking import SERVICE_USER
 		public=frappe.flags.get('cc_public_ingress') and frappe.session.user==SERVICE_USER
 		if not public:
+			if not self.sex and (not previous or previous.sex):
+				frappe.throw('Indica il sesso anagrafico nella creazione interna del paziente.')
 			if previous:
 				require_patient(self.name,'write')
 			elif not is_manager() and (not enabled() or not centers() or 'CC Secretariat' not in roles() or 'CC Professional' in roles()):

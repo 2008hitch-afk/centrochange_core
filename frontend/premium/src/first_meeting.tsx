@@ -24,7 +24,7 @@ export function FirstMeeting() {
   const [firstName, setFirstName] = useState('')
   const [lastName, setLastName] = useState('')
   const [email, setEmail] = useState('')
-  const [sex, setSex] = useState('')
+  const [address, setAddress] = useState({ street: '', house_number: '', postal_code: '', city: '', province: '' })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [confirmed, setConfirmed] = useState(false)
@@ -70,7 +70,7 @@ export function FirstMeeting() {
     if (!mode || !route || !chosenSlot || !projection || busy) return
     const payload = {
       mode, route, first_name: firstName.trim(), last_name: lastName.trim(),
-      email: email.trim(), sex, appointment_date: chosenSlot.date, appointment_time: chosenSlot.time
+      email: email.trim(), ...address, appointment_date: chosenSlot.date, appointment_time: chosenSlot.time
     }
     const identity = JSON.stringify(payload)
     setBusy(true); setError('')
@@ -144,8 +144,7 @@ export function FirstMeeting() {
             <div className="booking-includes-title"><Sparkles size={18} aria-hidden="true" /><strong>Cosa include il percorso</strong></div>
             <ul className="booking-includes-list">
               <li><strong>Primo colloquio conoscitivo di 20 minuti</strong> con uno dei due Direttori (<strong>gratuito</strong>).</li>
-              <li><strong>Seduta di 45 minuti</strong> con il professionista concordato: sarà prenotata separatamente dalla segreteria dopo il colloquio.</li>
-              <li><strong>Costo 44 €</strong>, da pagare <strong>alla seduta</strong>, non online.</li>
+              <li>Le eventuali sedute successive vengono concordate con la segreteria.</li>
             </ul>
           </div>
           <button type="button" className="booking-primary" disabled={!mode} onClick={next}>Continua <ArrowRight size={18} aria-hidden="true" /></button>
@@ -200,9 +199,18 @@ export function FirstMeeting() {
             <div className="booking-form-row"><Field label="Nome" required><input required autoComplete="given-name" maxLength={80} value={firstName} onChange={event => setFirstName(event.target.value)} /></Field>
               <Field label="Cognome" required><input required autoComplete="family-name" maxLength={80} value={lastName} onChange={event => setLastName(event.target.value)} /></Field></div>
             <Field label="Email" required><input required type="email" autoComplete="email" maxLength={140} value={email} onChange={event => setEmail(event.target.value)} /></Field>
-            <Field label="Sesso anagrafico" required><select required value={sex} onChange={event => setSex(event.target.value)}>
-              <option value="">Seleziona</option><option value="Female">Femmina</option><option value="Male">Maschio</option><option value="Other">Altro</option>
-            </select></Field>
+            <fieldset className="booking-address">
+              <legend>Indirizzo (facoltativo)</legend>
+              <div className="booking-form-row">
+                <Field label="Via"><input autoComplete="address-line1" maxLength={140} value={address.street} onChange={event => setAddress({ ...address, street: event.target.value })} /></Field>
+                <Field label="Numero civico"><input maxLength={140} value={address.house_number} onChange={event => setAddress({ ...address, house_number: event.target.value })} /></Field>
+              </div>
+              <div className="booking-form-row">
+                <Field label="CAP"><input autoComplete="postal-code" inputMode="numeric" pattern="[0-9]{5}" maxLength={5} value={address.postal_code} onChange={event => setAddress({ ...address, postal_code: event.target.value })} /></Field>
+                <Field label="Comune"><input autoComplete="address-level2" maxLength={140} value={address.city} onChange={event => setAddress({ ...address, city: event.target.value })} /></Field>
+              </div>
+              <Field label="Provincia"><input autoComplete="address-level1" maxLength={2} pattern="[A-Za-z]{2}" placeholder="Sigla" value={address.province} onChange={event => setAddress({ ...address, province: event.target.value.toUpperCase() })} /></Field>
+            </fieldset>
             <p className="booking-info"><ShieldCheck size={18} aria-hidden="true" /> I dati saranno utilizzati per gestire la richiesta di prenotazione secondo l'informativa del centro.</p>
             {error && <FormError error={error} />}
             <div className="booking-actions"><button type="button" className="booking-secondary" disabled={busy} onClick={back}><ArrowLeft size={17} aria-hidden="true" /> Indietro</button>

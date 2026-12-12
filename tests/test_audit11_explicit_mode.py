@@ -71,11 +71,12 @@ class RequiredBookingModeTests(unittest.TestCase):
         self.assertNotIn("L’identità esiste già", code)
         self.assertIn("PUBLIC_FIRST_MEETING_POTENTIAL_DUPLICATE", code)
 
-    def test_confirmation_email_communicates_zero_euro_and_44_euro_next_session(self):
+    def test_confirmation_email_discloses_only_public_offer(self):
         code = CONFIRM.read_text(encoding="utf-8")
         self.assertIn("Importo dovuto per la prenotazione online: 0 €", code)
-        self.assertIn("La prima seduta completa successiva costa 44 €", code)
-        self.assertIn("Nessuna seconda seduta o addebito anticipato è stato effettuato con questa richiesta", code)
+        self.assertNotIn("44 €", code)
+        self.assertNotIn("39 €", code)
+        self.assertIn("sedute successive vengono concordate con la segreteria", code)
         self.assertIn("Pending", code)
 
     def test_confirmation_delivery_does_not_prematurely_mark_sent_on_async_queue(self):
@@ -84,15 +85,15 @@ class RequiredBookingModeTests(unittest.TestCase):
         # When enqueued via frappe.sendmail(now=False), state remains Pending
         self.assertNotIn("doc.update({'state': 'Sent'", code)
 
-    def test_frontend_communicates_zero_euro_and_44_euro_next_session(self):
+    def test_frontend_discloses_only_public_offer(self):
         code = (ROOT / "frontend/premium/src/first_meeting.tsx").read_text(encoding="utf-8")
         self.assertIn("Da pagare online", code)
-        self.assertIn("Seduta di 45 minuti", code)
-        self.assertIn("prenotata separatamente dalla segreteria dopo il colloquio", code)
+        self.assertNotIn("Seduta di 45 minuti", code)
+        self.assertIn("sedute successive vengono concordate con la segreteria", code)
         self.assertNotIn("+ Prima Seduta", code)
-        self.assertIn("44 €", code)
+        self.assertNotIn("44 €", code)
         self.assertIn("0 €", code)
-        self.assertIn("da pagare <strong>alla seduta</strong>, non online", code)
+        self.assertNotIn("39 €", code)
 
 
 if __name__ == "__main__":

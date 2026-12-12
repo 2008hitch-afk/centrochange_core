@@ -25,3 +25,5 @@ def configure():
 	if not frappe.db.exists('User',AUTOMATION_USER):
 		frappe.get_doc({'doctype':'User','email':AUTOMATION_USER,'first_name':'Centro Change Automation Service',
 			'enabled':1,'send_welcome_email':0,'roles':[{'role':'CC Automation Service'}]}).insert(ignore_permissions=True)
+	from centrochange_core import service_settings
+	service_settings.configure()

@@ -7,7 +7,7 @@ from centrochange_core.security.guards import enabled,is_manager,roles,require_c
 from centrochange_core.operations.notes import require_context
 
 APPOINTMENT_FIELDS=['name','patient','patient_name','practitioner','practitioner_name','cc_center',
-    'appointment_date','appointment_time','duration','status','cc_closure_state','cc_economic_state',
+    'appointment_type','appointment_date','appointment_time','duration','status','cc_closure_state','cc_economic_state',
     'cc_performed','cc_paid','cc_late_cancellation','cc_service_label','cc_price_snapshot','cc_currency_snapshot','cc_package','cc_package_state']
 
 
@@ -30,8 +30,7 @@ def center_patient_names(center, include_historical=False):
 def require_history_context(patient, center):
     """Read historical center records only for a Manager still authorized there."""
     require_center(center)
-    if is_manager() and current_rows('CC Patient Assignment',
-            {'patient':patient,'center':center},pluck='name'):
+    if is_manager():
         return bool(current_rows('CC Patient Assignment',
             {'patient':patient,'center':center,'active':1},pluck='name'))
     require_context(patient,center)
@@ -41,16 +40,16 @@ def require_history_context(patient, center):
 @frappe.whitelist()
 def agenda(center, start, end, practitioner=None):
     require_actor()
-    require_center(center)
+    selected_centers = agenda_centers(center)
     start, end = getdate(start), getdate(end)
     if end < start or end - start > timedelta(days=92):
         frappe.throw('Seleziona un intervallo Agenda di massimo 93 giorni.')
-    filters = {'cc_center': center, 'appointment_date': ['between', [start, end]]}
+    filters = {'cc_center': ['in', selected_centers or ['']] if center == '*' else center, 'appointment_date': ['between', [start, end]]}
     from centrochange_core.security.guards import roles, is_manager, practitioner_for
     user_roles = roles()
     if 'CC Professional' in user_roles and not is_manager():
         my_practitioner = practitioner_for()
-        filters['practitioner'] = my_practitioner
+        filters['practitioner'] = my_practitioner or ''
     elif practitioner:
         if isinstance(practitioner, str) and ',' in practitioner:
             filters['practitioner'] = ['in', [p.strip() for p in practitioner.split(',') if p.strip()]]
@@ -82,7 +81,11 @@ def agenda(center, start, end, practitioner=None):
                 p_name = getattr(p, 'name', None) or (p.get('name') if isinstance(p, dict) else None)
                 names[p_name] = p
 
+    service_names = sorted({row.get('appointment_type') for row in rows if row.get('appointment_type')})
+    colors = {row.name: row.color for row in current_rows('Appointment Type',
+        {'name': ['in', service_names]}, fields=['name', 'color'])} if service_names else {}
     for row in rows:
+        row.cc_service_color = colors.get(row.get('appointment_type'))
         row.appointment_time = str(get_time(row.appointment_time))
         identity = names.get(row.patient)
         if identity:
@@ -92,7 +95,57 @@ def agenda(center, start, end, practitioner=None):
             row.patient_first_name = None
             row.patient_last_name = None
 
-    return {'appointments': rows, 'total': len(rows), 'truncated': truncated}
+    return {'appointments': rows, 'total': len(rows), 'truncated': truncated,
+            'practitioners': agenda_resources(selected_centers)}
+
+
+def agenda_centers(center):
+    from centrochange_core.security.guards import operational_centers
+    available = [row.name for row in operational_centers()]
+    if center == '*':
+        return available
+    require_center(center)
+    if center not in available:
+        frappe.throw('La sede selezionata non è operativa.', frappe.PermissionError)
+    return [center]
+
+
+def agenda_resources(selected_centers):
+    from centrochange_core.security.guards import practitioner_for
+    own_only = not is_manager() and 'CC Professional' in roles()
+    resources = {}
+    for center in selected_centers:
+        members = current_rows('CC Center Membership', {'center': center, 'active': 1}, pluck='user')
+        if not members:
+            continue
+        enabled_users = current_rows('User', {'name': ['in', members], 'enabled': 1}, pluck='name')
+        if not enabled_users:
+            continue
+        filters = {'status': 'Active', 'user_id': ['in', enabled_users]}
+        if own_only:
+            filters['name'] = practitioner_for() or ''
+        for row in current_rows('Healthcare Practitioner', filters, fields=['name', 'practitioner_name']):
+            resource = resources.setdefault(row.name, {
+                'name': row.name, 'practitioner_name': row.practitioner_name, 'centers': []})
+            resource['centers'].append(center)
+    return sorted(resources.values(), key=lambda row: (row['practitioner_name'] or '', row['name']))
+
+
+@frappe.whitelist(methods=['GET'])
+def agenda_slots(center, start, end, practitioner=None):
+    from centrochange_core.scheduling.agenda_slots import bookable_slots
+    require_actor()
+    centers = agenda_centers(center)
+    start, end = getdate(start), getdate(end)
+    if end < start or end - start > timedelta(days=6):
+        frappe.throw('Seleziona al massimo sette giorni per le disponibilità.')
+    resources = agenda_resources(centers)
+    if practitioner and practitioner != 'all':
+        selected = practitioner.split(',') if isinstance(practitioner, str) else practitioner
+        if not isinstance(selected, list) or not all(isinstance(name, str) for name in selected):
+            frappe.throw('Il filtro professionista non è valido.')
+        resources = [row for row in resources if row['name'] in selected]
+    return {'slots': bookable_slots(resources, start, end)}
 
 
 @frappe.whitelist()
@@ -238,7 +291,9 @@ def bootstrap(center=None):
     if center not in [row.name for row in available]:
         frappe.throw('La sede selezionata non è disponibile.',frappe.PermissionError)
     try:
-        patients=frappe.get_list('Patient',filters={'name':['in',center_patient_names(center) or ['']]},
+        filters={} if is_manager() else {'name':['in',center_patient_names(center) or ['']]}
+        patient_lookup=frappe.get_list if is_manager() else frappe.get_all
+        patients=patient_lookup('Patient',filters=filters,
             fields=['name','patient_name','first_name','last_name'],page_length=500,order_by='patient_name')
     except frappe.PermissionError:
         patients=[]
@@ -256,7 +311,13 @@ def bootstrap(center=None):
     services=[]
     for profile in profiles:
         try:
-            service={'name':profile,**snapshot(profile,center)}
+            from centrochange_core.service_settings import service_available
+            own = practitioner_for() if 'CC Professional' in roles() and not is_manager() else None
+            if not service_available(profile, center, own):
+                continue
+            service={'name':profile,**snapshot(profile,center),
+                     'allowed_practitioners': current_rows('CC Service Practitioner',
+                         {'parenttype': 'Appointment Type', 'parentfield': 'cc_allowed_practitioners', 'parent': profile}, pluck='practitioner')}
             for mode in ('sede','online'):
                 try:
                     if (profile == configured_type(frappe.conf.get('cc_public_first_meeting_types'), mode)
@@ -480,9 +541,8 @@ def patient_search(center, query=''):
         frappe.throw('La sede selezionata non è disponibile.', frappe.PermissionError)
     query=str(query or '').strip()
     if len(query)>140:frappe.throw('Il testo di ricerca è troppo lungo.')
-    all_names=set(center_patient_names(center,include_historical=True))
     active_names=set(center_patient_names(center))
-    filters={'name':['in',list(all_names) or ['']]}
+    filters={} if is_manager() else {'name':['in',list(active_names) or ['']]}
     text='%'+query.replace('\\','\\\\').replace('%','\\%').replace('_','\\_')+'%'
     # Non-manager roles use document-scoped Patient permissions, not generic list rights.
     # The narrow internal query is confined to exact current authorized patient/center pairs.
