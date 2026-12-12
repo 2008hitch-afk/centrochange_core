@@ -180,8 +180,10 @@ def create_expense_category(center,title,parent_account,reason):
     if matches:
         if len(matches)!=1 or matches[0].parent_account!=parent.name or matches[0].is_group or matches[0].disabled:
             frappe.throw('Il nome è già utilizzato in una diversa configurazione contabile.')
+        if not frappe.db.get_value('Account', matches[0].name, 'cc_expense_label'):
+            frappe.db.set_value('Account', matches[0].name, 'cc_expense_label', title)
         return {'name':matches[0].name,'replay':True}
-    account=frappe.get_doc({'doctype':'Account','company':company,'account_name':title,'parent_account':parent.name,'is_group':0}).insert(ignore_permissions=True)
+    account=frappe.get_doc({'doctype':'Account','company':company,'account_name':title,'cc_expense_label':title,'parent_account':parent.name,'is_group':0}).insert(ignore_permissions=True)
     append('EXPENSE_ACCOUNT_CONFIGURED','Account',account.name,None,{'parent':parent.name},reason)
     return {'name':account.name,'replay':False}
 
@@ -260,7 +262,7 @@ def draft(name,items,expense_account,posting_date,due_date,request_key,reason,ta
     if doc.purchase_invoice:
         frappe.throw('La fonte ha già una fattura fornitore nativa.')
     expense=frappe.get_doc('Account',expense_account)
-    if expense.company!=company or expense.disabled or expense.is_group or expense.root_type!='Expense':
+    if expense.company!=company or expense.disabled or expense.cc_expense_inactive or expense.is_group or expense.root_type!='Expense':
         frappe.throw('Verifica un conto di spesa nativo attivo per la società demo.')
     center=frappe.get_doc('Branch',doc.center)
     if center.cc_company!=company or not center.cc_cost_center:
@@ -278,7 +280,7 @@ def draft(name,items,expense_account,posting_date,due_date,request_key,reason,ta
         line_expense=expense_account
         if expense_accounts and expense_accounts[idx] and expense_accounts[idx]!=expense_account:
             category=frappe.get_doc('Account',expense_accounts[idx])
-            if category.company!=company or category.disabled or category.is_group or category.root_type!='Expense':
+            if category.company!=company or category.disabled or category.cc_expense_inactive or category.is_group or category.root_type!='Expense':
                 frappe.throw('Verifica il conto di spesa di ogni riga.')
             line_expense=category.name
         item=frappe.get_doc('Item',item_code)
@@ -452,7 +454,7 @@ def amend(name,expense_account,posting_date,due_date,request_key,reason):
     if doc.state!='Cancelled' or doc.purchase_invoice!=name:
         frappe.throw('La fonte ha già una fattura fornitore sostitutiva attiva.')
     expense=frappe.get_doc('Account',expense_account)
-    if expense.company!=original.company or expense.is_group or expense.disabled or expense.root_type!='Expense':
+    if expense.company!=original.company or expense.is_group or expense.disabled or expense.cc_expense_inactive or expense.root_type!='Expense':
         frappe.throw('Verifica esplicitamente la classificazione della spesa.')
     native=frappe.copy_doc(original)
     native.update({'docstatus':0,'amended_from':name,'posting_date':posting_date,'due_date':due_date,
@@ -489,12 +491,11 @@ def workspace(center,start=0,search=None):
     costs=frappe.get_all('Cost Center',filters={'company':company,'disabled':0,'is_group':0},pluck='name',order_by='name')
     occupied=set(frappe.get_all('Branch',filters={'cc_company':company},pluck='cc_cost_center'))
     groups=frappe.get_all('Supplier Group',filters={'is_group':0},pluck='name',order_by='name')
-    methods=[]
-    for mode in frappe.get_all('Mode of Payment',filters={'enabled':1},pluck='name',order_by='name'):
-        if frappe.db.exists('Mode of Payment Account',{'parent':mode,'company':company,'default_account':['is','set']}):
-            methods.append(mode)
+    from centrochange_core.finance.catalog import public_methods
+    options = public_methods(company)
+    methods = [m['name'] for m in options]
     return {'rows':rows[:50],'has_more':len(rows)>50,'supplier_groups':groups,'shared_cost_centers':[v for v in costs if v not in occupied],
-        'payment_modes':methods}
+        'payment_modes':methods, 'payment_labels':{m['name']:m['label'] for m in options}}
 
 
 @frappe.whitelist(methods=['GET'])

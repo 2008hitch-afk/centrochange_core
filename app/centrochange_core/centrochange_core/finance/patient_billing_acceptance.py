@@ -96,8 +96,19 @@ def run():
         cash=next(r.name for r in payment_cfg['accounts'] if r.account_type=='Cash')
         configured=billing.configure_payment_mode('Metodo sintetico Finance',cash,reason,'ar-mode')
         assert configured['account']==cash and billing.configure_payment_mode('Metodo sintetico Finance',cash,reason,'ar-mode')['replay']
+        from centrochange_core.finance.catalog import public_methods
+        company = frappe.db.get_value('Branch', center, 'cc_company')
+        label_args = dict(name='Metodo sintetico Finance', account=cash, reason=reason, request_key='ar-label',
+                          expected_account=cash, display_label='Buono convenzione', expected_label='')
+        assert not billing.configure_payment_mode(**label_args)['replay']
+        assert billing.configure_payment_mode(**label_args)['replay']
+        assert any(row['name'] == label_args['name'] and row['label'] == 'Buono convenzione'
+                   for row in public_methods(company))
         cfg=invoice_settings.read()
-        invoice_settings.save(cfg['template'],cfg['mode'],'Solo test bollo','Solo test esenzione',cfg['modified'],reason)
+        assert cfg['mode'] == mode and mode in cfg['modes']
+        assert [m for m in cfg['modes'] if cfg['payment_labels'][m] == 'Contanti'] == [mode]
+        saved = invoice_settings.save(cfg['template'],cfg['mode'],'Solo test bollo','Solo test esenzione',cfg['modified'],reason)
+        assert saved['mode'] == mode == frappe.db.get_single_value('CC Finance Settings', 'receipt_mode')
         # Active branch schedules and accounting contexts are compatible across both venues.
         billed=[create(i,price,venue=center if i<2 else other) for i,price in enumerate((44,44,39,39))]
         before=[x for x in billing.position(primary,center)['sessions'] if x['appointment'] in billed]

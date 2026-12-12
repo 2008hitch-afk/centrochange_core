@@ -32,15 +32,19 @@ const labels: Record<string, string> = {
   ADMIN_EXCEPTION_REFRESHED: 'Condizione amministrativa aggiornata', ADMIN_EXCEPTION_AUTO_CLOSED: 'Condizione amministrativa chiusa automaticamente',
   PROFESSIONAL_EXPECTATION_OVERRIDDEN: 'Compenso professionista rettificato', PROFESSIONAL_INVOICE_COMPARED: 'Fattura professionista confrontata',
   PROFESSIONAL_SUPPLIER_MAPPED: 'Fornitore professionista collegato', PROFESSIONAL_UNPAID_THRESHOLD_CONFIGURED: 'Soglia insoluti professionista configurata',
-  PATIENT_CUSTOMER_MAPPED: 'Cliente paziente collegato', CENTER_BANK_CONFIGURED: 'Conto bancario del centro configurato',
+  PATIENT_CUSTOMER_MAPPED: 'Intestatario fiscale collegato', CENTER_BANK_CONFIGURED: 'Conto bancario del centro configurato',
   ACCOUNTING_CENTER_MAPPED: 'Centro contabile collegato', INCOMING_SUPPLIER_MAPPED: 'Fornitore fattura in ingresso collegato',
   INCOMING_XML_RETAINED: 'XML fattura in ingresso conservato', FINANCIAL_DOCUMENT_ATTACHED: 'Documento finanziario allegato',
-  FISCAL_PAYLOAD_PREPARED: 'Dati fiscali preparati', ECONOMIC_SOURCE_CAPTURED: 'Fonte economica registrata',
+  FISCAL_PAYLOAD_PREPARED: 'Dati fiscali preparati', ECONOMIC_SOURCE_CAPTURED: 'Prestazione registrata',
   CREDIT_DRAFTED: 'Nota di credito preparata', SUPPLIER_PAYMENT_POSTED: 'Pagamento fornitore registrato',
   SDI_SIMULATED_QUEUED: 'Invio SdI simulato accodato', SDI_SIMULATED_RESULT: 'Esito SdI simulato registrato',
   SDI_SIMULATED_INBOUND_RETAINED: 'Risposta SdI simulata conservata',
   TS_SIMULATED_SUBMITTED: 'Invio TS simulato registrato', TS_SIMULATED_RESULT: 'Esito TS simulato registrato',
-  TS_SYNTHETIC_INPUT_REVIEWED: 'Dati TS sintetici rivisti', PUBLIC_FIRST_MEETING_ASSIGNMENT: 'Primo incontro assegnato'
+  TS_SYNTHETIC_INPUT_REVIEWED: 'Dati TS sintetici rivisti', PUBLIC_FIRST_MEETING_ASSIGNMENT: 'Primo incontro assegnato',
+  PUBLIC_FIRST_MEETING_MODE: 'Modalità del primo incontro registrata',
+  PUBLIC_FIRST_MEETING_POTENTIAL_DUPLICATE: 'Anagrafica da verificare per il primo incontro',
+  BOOKING_CONFIRMATION_QUEUED: 'Conferma del primo incontro preparata',
+  EXPENSE_ACCOUNT_CONFIGURED: 'Categoria di spesa aggiornata'
 }
 const eventName = (value: unknown) => labels[String(value)] ?? 'Modifica registrata'
 const systemReasons: Record<string, string> = {
@@ -48,14 +52,46 @@ const systemReasons: Record<string, string> = {
   'Scheduled administrative condition reconciliation': 'Verifica automatica delle condizioni amministrative',
   'Scheduled payment-rule catch-up': 'Verifica automatica delle regole di pagamento'
 }
+const publicBookingActor = 'cc-public-booking-service@example.invalid'
+const publicBookingReasons: Record<string, string> = {
+  'First-meeting ingress': 'Richiesta di primo incontro ricevuta dal modulo pubblico',
+  'First-meeting confirmation': 'Gestione della conferma del primo incontro',
+  'First-meeting confirmation stored without dispatch': 'Conferma del primo incontro conservata senza invio',
+  'First-meeting confirmation enqueued for dispatch': 'Conferma del primo incontro in attesa di invio',
+  'Segreteria triage required: public first meeting with existing email identity': 'Email già presente. La segreteria deve verificare l’anagrafica.'
+}
 const reasonName = (row: Row) => {
   const raw = String(row.reason ?? '—'), event = String(row.event_type ?? '')
   const noteType = event === 'ORGANIZATIONAL_NOTE_CREATED' ? 'organizzativa' : event === 'PRIVATE_NOTE_CREATED' ? 'professionale riservata' : ''
   if (noteType && raw === 'Protected note entry') return `Registrazione di nota ${noteType}`
   if (noteType && raw === 'Protected note revision') return `Rettifica di nota ${noteType}`
+  if (row.actor === publicBookingActor) return publicBookingReasons[raw] ?? raw
   if (String(row.actor) === 'cc-automation-service@example.invalid') return systemReasons[raw] ?? raw
   return raw
 }
+const referenceKinds: Record<string, string> = {
+  'Patient Appointment': 'Seduta', 'CC Center Membership': 'Accesso alla sede',
+  'CC Economic Source': 'Prestazione', 'CC Operational Receipt': 'Incasso',
+  'CC Center Service': 'Servizio della sede', 'Healthcare Practitioner': 'Professionista',
+  'Patient': 'Paziente', 'CC Administrative Exception': 'Segnalazione amministrativa',
+  'CC Protected Note': 'Nota', 'CC Patient Assignment': 'Assegnazione paziente',
+  'Sales Invoice': 'Fattura', 'Purchase Invoice': 'Fattura ricevuta', 'Payment Entry': 'Pagamento'
+}
+const referenceLabel = (row: Row) => {
+  const name = String(row.reference_name || '')
+  const kind = String(row.reference_doctype || '')
+  if (['Sales Invoice', 'Purchase Invoice', 'Payment Entry'].includes(kind)) return name || '—'
+  if (row.event_type === 'CENTER_MEMBERSHIP') return 'Accesso alla sede'
+  if (row.event_type === 'EXPENSE_ACCOUNT_CONFIGURED') {
+    const title = parse(row.after_state).label || parse(row.before_state).label
+    return typeof title === 'string' && title.trim() ? title : 'Categoria di spesa'
+  }
+  if (kind === 'CC Booking Confirmation') return 'Conferma del primo incontro'
+  if (!name || /^SYNTHETIC[-_ ]|^CC-HTTP-|^[a-z0-9]{10}$|^[a-f0-9]{24,}$/i.test(name))
+    return referenceKinds[kind] || 'Scheda collegata'
+  return name
+}
+const authorLabel = (value: unknown) => value === publicBookingActor ? 'Prenotazione pubblica' : value === 'Administrator' ? 'Amministratore' : auditActorName(value)
 const eventStamp = (value: unknown) => {
   const raw = String(value ?? '')
   return raw ? `${displayDate(raw)}${raw.length >= 16 ? ' · ' + raw.slice(11, 16) : ''}` : 'Data non disponibile'
@@ -179,7 +215,12 @@ const fieldLabels: Record<string, string> = {
   end_time: 'Ora fine',
   from_time: 'Ora inizio',
   to_time: 'Ora fine',
-  docstatus: 'Stato del documento'
+  docstatus: 'Stato del documento', label: 'Nome', mode: 'Modalità', director: 'Direttore',
+  cc_price_snapshot: 'Tariffa della seduta', cc_currency_snapshot: 'Valuta', cc_service_label: 'Servizio',
+  duration: 'Durata in minuti', price: 'Prezzo', state: 'Stato',
+  amount_cents: 'Importo in centesimi', active: 'Attivo', enabled: 'Abilitato',
+  payment_method: 'Metodo di pagamento', owner: 'Autore', name: 'Riferimento',
+  from_state: 'Stato precedente', to_state: 'Nuovo stato', note_type: 'Tipo di nota'
 }
 const label = (key: string, event: string) => {
   const lower = key.toLowerCase()
@@ -200,8 +241,14 @@ const textValue = (key: string, value: unknown, event: string, present: boolean)
   if (event === 'CENTER_MEMBERSHIP' && key.toLowerCase() === 'active' && [0, 1, '0', '1', true, false].includes(value as never))
     return Number(value) === 1 ? 'Attivo' : 'Disattivo'
   if (typeof value === 'boolean') return value ? 'Sì' : 'No'
-  if (typeof value === 'object') return JSON.stringify(value)
+  if (typeof value === 'object') return 'Dati registrati: vedi dettagli tecnici'
   const text = String(value)
+  if (key === 'mode' && event.startsWith('PUBLIC_FIRST_MEETING_'))
+    return text === 'sede' ? 'In sede' : text === 'online' ? 'Online' : text
+  if (key === 'state' && event.startsWith('BOOKING_CONFIRMATION_')) {
+    const states: Record<string, string> = {Pending: 'In attesa', 'Simulated Sent': 'Invio simulato', Failed: 'Non riuscita', Sent: 'Inviata'}
+    return states[text] ?? 'Stato da verificare'
+  }
   if (key.includes('time') && /^\d\d:\d\d:\d\d$/.test(text)) return text.slice(0, 5)
   if (key.includes('date') && /^\d{4}-\d\d-\d\d/.test(text)) return displayDate(text)
   return text
@@ -232,6 +279,12 @@ export function AuditLog({ feedback }: { feedback: Feedback }) {
   const after = selected && !isSchedule ? parse(selected.after_state) : {}
   const changes = Array.from(new Set([...Object.keys(before), ...Object.keys(after)])).filter(key => JSON.stringify(before[key]) !== JSON.stringify(after[key]))
 
+  // The intake also records internal linkage and replay keys. Keep those values in
+  // the authorized diagnostics and show only the booking facts in the summary.
+  const bookingFields = ['mode', 'director', 'appointment_date', 'appointment_time', 'cc_service_label',
+    'duration', 'cc_price_snapshot', 'cc_currency_snapshot', 'price', 'state']
+  const visibleChanges = selected?.actor === publicBookingActor ? changes.filter(key => bookingFields.includes(key)) : changes
+  const diagnosticChanges = changes.filter(key => !visibleChanges.includes(key))
   useEffect(() => {
     if (!selected) return
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setSelected(null) }
@@ -247,16 +300,17 @@ export function AuditLog({ feedback }: { feedback: Feedback }) {
       </header>
       <div className="detail-section">
         <div className="detail-summary">
-          <p>{eventStamp(selected.event_time)} · {auditActorName(selected.actor)}</p>
-          <p>Riferimento: {String(selected.reference_name ?? '—')}</p>
+          <p>{eventStamp(selected.event_time)} · {authorLabel(selected.actor)}</p>
+          <p>Riferimento: {referenceLabel(selected)}</p>
         </div>
         <h3>Motivo</h3>
         <p>{reasonName(selected)}</p>
         <details>
           <summary>Dettagli tecnici</summary>
-          <p>Tipo evento: {String(selected.event_type ?? '—')}</p>
+          <p>Tipo evento: {String(selected.event_type ?? '—')}</p><p>Riferimento originale: {String(selected.reference_name ?? '—')}</p>
           <p>Autore originale: {String(selected.actor ?? '—')}</p>
           <p>Tipo riferimento: {String(selected.reference_doctype ?? '—')}</p>
+          {diagnosticChanges.map(key => <p key={key}><b>{key}</b> · {JSON.stringify(before[key] ?? null)} → {JSON.stringify(after[key] ?? null)}</p>)}
         </details>
         {reasonName(selected) !== String(selected.reason ?? '—') && (
           <details>
@@ -270,20 +324,20 @@ export function AuditLog({ feedback }: { feedback: Feedback }) {
           scheduleDiff.status === 'empty' ? <p>Nessuna fascia oraria definita.</p> :
           scheduleDiff.status === 'identical' ? <p>Nessuna variazione di orario registrata.</p> :
           <div className="audit-changes">{scheduleDiff.changes.map(c => <div key={c.day}><strong>{c.dayItalian}</strong><p><span>Prima:</span> {c.beforeText}</p><p><span>Dopo:</span> {c.afterText}</p></div>)}</div>
-        ) : changes.length ? (
-          <div className="audit-changes">{changes.map(key => <div key={key}><strong>{label(key, String(selected.event_type ?? ''))}</strong><p><span>Prima:</span> {textValue(key, before[key], String(selected.event_type ?? ''), Object.prototype.hasOwnProperty.call(before, key))}</p><p><span>Dopo:</span> {textValue(key, after[key], String(selected.event_type ?? ''), Object.prototype.hasOwnProperty.call(after, key))}</p></div>)}</div>
+        ) : visibleChanges.length ? (
+          <div className="audit-changes">{visibleChanges.map(key => <div key={key}><strong>{label(key, String(selected.event_type ?? ''))}</strong><p><span>Prima:</span> {textValue(key, before[key], String(selected.event_type ?? ''), Object.prototype.hasOwnProperty.call(before, key))}</p><p><span>Dopo:</span> {textValue(key, after[key], String(selected.event_type ?? ''), Object.prototype.hasOwnProperty.call(after, key))}</p></div>)}</div>
         ) : (
-          <p>Dettaglio della modifica non disponibile in forma comparabile.</p>
+          <p>{diagnosticChanges.length ? 'I riferimenti della registrazione sono disponibili nei dettagli tecnici.' : 'Dettaglio della modifica non disponibile in forma comparabile.'}</p>
         )}
-        <p className="scope-note">Il registro conserva l'evento originale; questa vista mostra solo la differenza leggibile.</p>
+        <p className="scope-note">L’evento originale resta nel registro.</p>
       </div>
     </section>
   }
 
   return <><Heading eyebrow="AMMINISTRAZIONE" title="Registro modifiche" subtitle="Consulta le modifiche registrate, chi le ha effettuate e il relativo motivo." />
-    <section className="panel"><div className="panel-toolbar audit-filters"><div className="panel-title"><h2>Eventi</h2><p>Filtra per periodo o riferimento. L'ora mostrata è quella registrata dal sito.</p></div><div className="toolbar-right"><Field label="Dal"><DateInput value={start} onChange={value => { setStart(value); setOffset(0) }} required /></Field><Field label="Al"><DateInput value={end} onChange={value => { setEnd(value); setOffset(0) }} required /></Field></div></div>
+    <section className="panel"><div className="panel-toolbar audit-filters"><div className="panel-title"><h2>Eventi</h2><p>Filtra per periodo o riferimento. Gli orari sono quelli registrati dalla sede.</p></div><div className="toolbar-right"><Field label="Dal"><DateInput value={start} onChange={value => { setStart(value); setOffset(0) }} required /></Field><Field label="Al"><DateInput value={end} onChange={value => { setEnd(value); setOffset(0) }} required /></Field></div></div>
       <form className="audit-search" onSubmit={e => { e.preventDefault(); setQuery(reference); setOffset(0) }}><Field label="Riferimento documento"><input value={reference} onChange={e => setReference(e.target.value)} maxLength={140} placeholder="Codice o parte del codice" /></Field><Button type="submit" variant="secondary">Cerca</Button></form>
-      {error && <p className="inline-error" role="alert">{error}</p>}{loading ? <p className="panel-loading" role="status">Caricamento eventi…</p> : <DataTable rows={rows} columns={[{ key: 'event_type', label: 'Evento', render: value => eventName(value) }, { key: 'event_time', label: 'Quando', render: eventStamp }, { key: 'actor', label: 'Autore', render: auditActorName }, { key: 'reference_name', label: 'Riferimento' }, { key: 'reason', label: 'Motivo', render: (_value, row) => reasonName(row) }]} onRow={setSelected} />}
+      {error && <p className="inline-error" role="alert">{error}</p>}{!error && (loading ? <p className="panel-loading" role="status">Caricamento eventi…</p> : <DataTable rows={rows} columns={[{ key: 'event_type', label: 'Evento', render: value => eventName(value) }, { key: 'event_time', label: 'Quando', render: eventStamp }, { key: 'actor', label: 'Autore', render: authorLabel }, { key: 'reference_name', label: 'Riferimento', render: (_value, row) => referenceLabel(row) }, { key: 'reason', label: 'Motivo', render: (_value, row) => reasonName(row) }]} onRow={setSelected} />)}
       <div className="audit-pager"><Button variant="secondary" disabled={offset === 0} onClick={() => setOffset(value => Math.max(0, value - 100))}>Precedenti</Button><span>Pagina {Math.floor(offset / 100) + 1}</span><Button variant="secondary" disabled={!hasMore} onClick={() => setOffset(value => value + 100)}>Successivi</Button></div>
     </section></>
 }

@@ -65,8 +65,12 @@ class NavigationScopeTests(unittest.TestCase):
         packages.balance = lambda *args: {}
         display = types.ModuleType('centrochange_core.uat.display')
         display.operational_aliases = lambda *args: {}
+        payment_catalog = types.ModuleType('centrochange_core.finance.catalog')
+        payment_catalog.public_methods = lambda company: ([{'name': 'Cash', 'label': 'Contanti', 'type': 'Cash'}]
+                                                         if company == 'COMPANY-A' else [])
         modules = {
             'frappe': self.frappe, 'frappe.utils': utils,
+            'centrochange_core.finance.catalog': payment_catalog,
             'centrochange_core': types.ModuleType('centrochange_core'),
             'centrochange_core.security': types.ModuleType('centrochange_core.security'),
             'centrochange_core.security.guards': guards,
@@ -125,6 +129,17 @@ class NavigationScopeTests(unittest.TestCase):
                         for field in ('patient_name', 'first_name', 'last_name', 'name', 'uid'))]
             return rows
         return []
+
+    def test_payment_methods_follow_the_selected_branch_company(self):
+        companies = {'CENTRO-A': 'COMPANY-A', 'CENTRO-B': None}
+        with patch.object(self.frappe.db, 'get_value', side_effect=lambda dt, name, field:
+                          companies.get(name) if (dt, field) == ('Branch', 'cc_company') else None):
+            first = self.workspace.bootstrap('CENTRO-A')
+            second = self.workspace.bootstrap('CENTRO-B')
+        self.assertEqual(first['payment_methods'], ['Cash'])
+        self.assertEqual(first['payment_labels'], {'Cash': 'Contanti'})
+        self.assertEqual(second['payment_methods'], [])
+        self.assertEqual(second['payment_labels'], {})
 
     def test_manager_bootstrap_contains_global_patient_master(self):
         self.assertEqual([row.name for row in self.workspace.bootstrap('CENTRO-A')['patients']], ['PAT-A', 'PAT-B'])

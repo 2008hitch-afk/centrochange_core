@@ -48,7 +48,9 @@ body[data-path="login"] .password-field input { padding-right: 3rem; }
 body[data-path="login"] .toggle-password {
   position: absolute;
   top: 50%;
-  right: .85rem;
+  box-sizing: content-box;
+  padding: .5rem;
+  right: .35rem;
   transform: translateY(-50%);
   width: 1.25rem;
   height: 1.25rem;

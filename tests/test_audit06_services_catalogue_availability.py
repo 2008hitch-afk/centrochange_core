@@ -552,6 +552,10 @@ class Audit06ServicesCatalogueAvailabilityTests(unittest.TestCase):
         """Demonstrates reading Item Price scoped to center's price list and creating a future rate."""
         records = self.catalog.records('CENTRO-A', 'Item Price')
         self.assertEqual(len(records['rows']), 2)
+        self.assertEqual({row.service_item_label for row in records['rows']},
+                         {'Colloquio individuale', 'Valutazione psicodiagnostica'})
+        self.assertEqual(self.catalog.detail('CENTRO-A', 'Item Price', 'PR-A-1')['service_item_label'],
+                         'Colloquio individuale')
 
         # Create new tariff with future valid_from
         res = self.catalog.price_create(

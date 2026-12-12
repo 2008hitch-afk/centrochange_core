@@ -11,7 +11,7 @@ async function mock(page: Page, writes: Write[], role = 'CC Manager') {
     Patient: [{ name: 'PAT-001', patient_name: 'Paziente Sintetico', first_name: 'Paziente', last_name: 'Sintetico', email: 'paziente@example.invalid', modified: 'v1' }],
     'Healthcare Practitioner': [{ name: 'PR-001', practitioner_name: 'Professionista Sintetico', first_name: 'Professionista', last_name: 'Sintetico', status: 'Active', modified: 'v1' }],
     Item: [{ name: 'ITEM-001', item_name: 'Visita sintetica', item_group: 'Services', stock_uom: 'Nos', modified: 'v1' }],
-    'Item Price': [{ name: 'PRICE-001', item_code: 'ITEM-001', price_list: 'Centro A', currency: 'EUR', price_list_rate: 80, valid_from: today, modified: 'v1' }],
+    'Item Price': [{ name: 'PRICE-001', item_code: 'ITEM-001', service_item_label: 'Visita sintetica', price_list: 'Centro A', currency: 'EUR', price_list_rate: 80, valid_from: today, modified: 'v1' }],
     'Appointment Type': [{ name: 'TYPE-001', appointment_type: 'Visita sintetica', default_duration: 60, cc_service_item: 'ITEM-001', modified: 'v1' }],
     'CC Center Service': [{ name: 'SERV-001', appointment_type: 'TYPE-001', center, enabled: 1, modified: 'v1' }],
     'CC Package Template': [{ name: 'PACK-001', title: 'Percorso sintetico', service_item: 'ITEM-001', units: 4, enabled: 1, modified: 'v1' }],
@@ -148,11 +148,22 @@ test('anteprima scorrevole e riferimento operazione integro', async ({ page }) =
   await expect(page.locator('.archive-detail-page')).toContainText('CC-HTTP-UAT0000001-ref')
 })
 
+test('Tariffe mostra il servizio per nome nella lista e nel dettaglio', async ({ page }) => {
+  await mock(page, [])
+  await openArchives(page)
+  await page.getByRole('navigation', { name: 'Tipi di archivio' }).getByRole('button', { name: 'Tariffe' }).click()
+  const row = page.getByRole('row', { name: /Visita sintetica/ })
+  await expect(row).not.toContainText('ITEM-001')
+  await row.click()
+  await expect(page.getByRole('heading', { name: 'Visita sintetica', exact: true })).toBeVisible()
+  await expect(page.locator('.archive-detail-page')).not.toContainText('ITEM-001')
+})
+
 test('API catalogo: 8 liste, dettaglio, salvataggio con CSRF e anteprima stampa', async ({ page }, testInfo) => {
   const writes: Write[] = []
   await mock(page, writes)
   await openArchives(page)
-  for (const name of ['Articoli', 'Tariffe', 'Tipi seduta', 'Servizi del centro', 'Modelli pacchetto', 'Fatture pazienti', 'Fatture professionisti', 'Pagamenti']) {
+  for (const name of ['Articoli', 'Tariffe', 'Tipi seduta', 'Servizi del centro', 'Modelli pacchetto', 'Fatture pazienti', 'Fatture ricevute', 'Pagamenti']) {
     await page.getByRole('navigation', { name: 'Tipi di archivio' }).getByRole('button', { name, exact: true }).click()
     await expect(page.locator('.archive-panel tbody tr')).toHaveCount(1)
     await page.locator('.archive-panel tbody tr').first().click()
@@ -328,7 +339,7 @@ test('API scoped: archivi finanziari paginazione server-side oltre 500 record e 
   })
   await openArchives(page)
   const nav = page.getByRole('navigation', { name: 'Tipi di archivio' })
-  for (const label of ['Fatture pazienti', 'Fatture professionisti', 'Pagamenti']) {
+  for (const label of ['Fatture pazienti', 'Fatture ricevute', 'Pagamenti']) {
     await nav.getByRole('button', { name: label, exact: true }).click()
     await expect(page.getByRole('button', { name: 'Carica altri' })).toBeVisible()
     await page.getByRole('button', { name: 'Carica altri' }).click()
@@ -495,6 +506,37 @@ test('GOAL75: registro distingue note e motivi automatici preservando il testo l
   await expect(detail).toContainText('Protected note entry')
   await detail.getByText('Dettagli tecnici').click()
   await expect(detail).toContainText('ORGANIZATIONAL_NOTE_CREATED')
+})
+
+test('Registro mostra il nome storico della categoria e distingue il servizio di prenotazione dai motivi dell’operatore', async ({page}) => {
+  await mock(page, [])
+  const service = 'cc-public-booking-service@example.invalid'
+  const base = {event_time: today+' 09:00:00', before_state: '{}', after_state: '{}'}
+  const events = [
+    {...base, event_type:'EXPENSE_ACCOUNT_CONFIGURED', actor:'manager@example.invalid', reference_doctype:'Account',
+      reference_name:'Software - CCDEV', reason:'Verifica costo annuale', after_state:JSON.stringify({label:'Abbonamenti del centro',active:true})},
+    {...base, event_type:'BOOKING_CONFIRMATION_QUEUED', actor:service, reference_doctype:'CC Booking Confirmation',
+      reference_name:'abcd123456', reason:'First-meeting confirmation stored without dispatch', after_state:JSON.stringify({appointment:'APP-private-id',state:'Pending'})},
+    {...base, event_type:'APPOINTMENT_BOOKED', actor:'manager@example.invalid', reference_name:'APP-1', reason:'First-meeting ingress'}
+  ]
+  await page.route('**/api/method/centrochange_core.security.audit_view.events*', route => route.fulfill({json:{message:{events,has_more:false}}}))
+  await page.goto('./#Registro%20modifiche')
+  const rows = page.locator('tbody tr')
+  await expect(rows.nth(0)).toContainText('Abbonamenti del centro')
+  await expect(rows.nth(0)).not.toContainText('CCDEV')
+  await expect(rows.nth(1)).toContainText('Prenotazione pubblica')
+  await expect(rows.nth(1)).toContainText('conservata senza invio')
+  await expect(rows.nth(1)).not.toContainText(service)
+  await expect(rows.nth(2)).toContainText('First-meeting ingress')
+  await rows.nth(0).click()
+  const detail = page.getByRole('dialog')
+  await expect(detail.locator('.detail-summary')).toContainText('Abbonamenti del centro')
+  await detail.getByText('Dettagli tecnici').click()
+  await expect(detail.getByText('Riferimento originale: Software - CCDEV')).toBeVisible()
+  await detail.getByRole('button',{name:'Chiudi'}).click()
+  await rows.nth(1).click()
+  await expect(detail.locator('.audit-changes')).toContainText('In attesa')
+  await expect(detail.locator('.audit-changes')).not.toContainText('APP-private-id')
 })
 
 test('Professionista: modifica operativa senza passare da Archivi', async ({ page }) => {
@@ -687,4 +729,20 @@ test('Professionista: rigenera il link e distingue email di accesso e contatto',
   await expect(page.getByText('nuovo@example.invalid')).toBeVisible()
   await expect(page.getByText('contatto@example.invalid')).toBeVisible()
   await expect(page.getByLabel('Link personale di primo accesso')).toHaveCount(0)
+})
+
+test('Escape chiude il menu attivo e mantiene aperta la fattura', async ({page}, testInfo) => {
+  await mock(page, [])
+  await openArchives(page)
+  await page.getByRole('navigation', {name:'Tipi di archivio'}).getByRole('button', {name:'Fatture pazienti'}).click()
+  await page.locator('.archive-panel tbody tr').first().click()
+  const detail = page.locator('.archive-detail-page')
+  await expect(detail).toBeVisible()
+  const phone = testInfo.project.name === 'mobile'
+  const trigger = page.getByRole('button', {name: phone ? 'Apri menu' : 'Menu utente', exact:true})
+  await trigger.click()
+  if (!phone) await page.locator('.user-menu-panel').getByRole('button', {name:'Esci'}).focus()
+  await page.keyboard.press('Escape')
+  await expect(trigger).toBeFocused()
+  await expect(detail).toBeVisible()
 })

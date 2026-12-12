@@ -34,6 +34,8 @@ def configure():
     fields['Sales Invoice'].append({'fieldname':'cc_fiscal_profile','label':'DEV Fiscal Profile','fieldtype':'Data','read_only':1})
     fields['Sales Invoice Item']=[{'fieldname':'cc_economic_source','label':'Economic Source','fieldtype':'Link','options':'CC Economic Source Link','read_only':1}]
     create_custom_fields(fields)
+    from centrochange_core.finance import catalog
+    catalog.install()
     for dt in ('Sales Invoice','Purchase Invoice','Payment Entry','GL Entry','Payment Ledger Entry','Bank Transaction','Bank Account'):
         frappe.db.delete('Custom DocPerm',{'parent':dt})
         for role in ('CC Manager','CC Finance','CC Secretariat','CC Accountant'):

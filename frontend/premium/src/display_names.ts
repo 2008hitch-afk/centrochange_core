@@ -49,34 +49,17 @@ const economyNames: Record<string, string> = {
 export const closureName = (value: unknown) => closureNames[String(value ?? '')] ?? String(value ?? '—')
 export const economyName = (value: unknown) => economyNames[String(value ?? '')] ?? String(value ?? '—')
 
-export const paymentMethodLabel = (name: unknown): string => {
-  const str = String(name ?? '').trim()
-  if (!str) return '—'
-  const known: Record<string, string> = {
-    Cash: 'Contanti (standard)',
-    'Wire Transfer': 'Bonifico',
-    'Bank Transfer': 'Bonifico',
-    'Bank Draft': 'Effetto bancario',
-    'Credit Card': 'Carta di credito',
-    Cheque: 'Assegno',
-    POS: 'Carta POS',
-    Card: 'Carta POS',
-    Contanti: 'Contanti (standard)',
-    Bonifico: 'Bonifico',
-    'Carta di credito': 'Carta di credito',
-    'Carta di debito': 'Carta di debito'
-  }
-  if (known[str]) return known[str]
-  const match = str.match(/^CC-MVP-POS-([a-f0-9]{4})/i)
-  if (match) {
-    return `Carta POS · terminale ${match[1]}`
-  }
-  if (/^CC DEV PROFILE CASH$/i.test(str)) return 'Contanti (cassa sede DEV)'
-  if (/Carta\s+POS/i.test(str)) {
-    const idMatch = str.match(/([a-f0-9]{4})/)
-    return idMatch ? `Carta POS · terminale ${idMatch[1]}` : 'Carta POS'
-  }
-  return str
+const paymentNames: Record<string, string> = {
+  cash: 'Contanti', contanti: 'Contanti', 'wire transfer': 'Bonifico', 'bank transfer': 'Bonifico',
+  'bank draft': 'Effetto bancario', 'credit card': 'POS', pos: 'POS', card: 'POS', cheque: 'Assegno'
+}
+export function paymentMethodLabel(name: unknown, configured?: Record<string, string>): string {
+  const value = String(name ?? '').trim()
+  if (configured?.[value]) return configured[value]
+  if (/^CC-MVP-POS-|^Carta POS/i.test(value)) return 'POS'
+  if (/^CC DEV PROFILE CASH$/i.test(value)) return 'Contanti'
+  if (/^CC[- ](?:DEV|SYNTHETIC|MVP)/i.test(value)) return 'Altro metodo'
+  return paymentNames[value.toLowerCase()] ?? (value || '—')
 }
 
 const syntheticAuditRoles: Record<string, string> = {

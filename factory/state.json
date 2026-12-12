@@ -3,7 +3,7 @@
   "sop_version": "1.1",
   "project_id": "CENTROCHANGE-HC-0005",
   "handoff_ref": "github:2008hitch-afk/hitch-client-discovery/clients/HC-0005/CLIENT-CONTEXT-MANIFEST.yaml",
-  "notice": "La Issue #215 coordina la consegna Finance e le prove di CI, revisione e UAT. L’accettazione funzionale resta all’Owner.",
+  "notice": "La Issue #220 coordina la qualità Premium. La review tecnica e visiva è indipendente; l’accettazione finale resta all’Owner.",
   "goals": [
     {
       "id": "AUDIT-11",
@@ -279,6 +279,66 @@
       ],
       "uat_results": [],
       "uat_report": "docs/RUNTIME-BASELINE.md",
+      "owner_ui_acceptance": []
+    },
+    {
+      "id": "QUALITY-220",
+      "title": "Qualità del prodotto Premium",
+      "outcome": "Flussi quotidiani comprensibili in italiano, leggibili con i cinque ruoli su desktop e dispositivi mobili.",
+      "type": "MAINTENANCE",
+      "status": "ACTIVE",
+      "issue_ref": "https://github.com/2008hitch-afk/centrochange_core/issues/220",
+      "authorization_ref": "https://github.com/2008hitch-afk/centrochange_core/issues/220",
+      "dependencies": [],
+      "acceptance": [
+        {
+          "id": "RUOLI",
+          "description": "Ricognizione e regressione su cinque ruoli.",
+          "status": "PENDING"
+        },
+        {
+          "id": "RESPONSIVE",
+          "description": "Leggibilità, reflow, focus, messaggi ed esercizio dei flussi.",
+          "status": "PENDING"
+        },
+        {
+          "id": "FINANZA",
+          "description": "Categorie e metodi operativi italiani sui record nativi. Documenti e quadrature preservati.",
+          "status": "PENDING"
+        },
+        {
+          "id": "RILASCIO",
+          "description": "Review della candidata, ripristino, CI e smoke UAT.",
+          "status": "PENDING"
+        }
+      ],
+      "tests": [],
+      "skill_runs": {},
+      "review": {
+        "status": "PENDING"
+      },
+      "result_report": "docs/STATUS.md",
+      "commit_sha": "",
+      "risk_flags": [
+        "COLLAUDO_OWNER_RESIDUO"
+      ],
+      "approvals": {},
+      "implementer": "Codex orchestratore, qualita_finance e flussi_operativi",
+      "ui_impact": "YES",
+      "ui_rationale": "Correzione dei percorsi e delle superfici della versione Premium esistente.",
+      "ui_identity_change": "NO",
+      "ui_design_contract": "docs/evidence/qualita-220/percorsi.json",
+      "ui_interfaces": [
+        "ACCESSO",
+        "AGENDA",
+        "SCHEDE",
+        "ECONOMIA",
+        "COMPENSI",
+        "AMMINISTRAZIONE",
+        "PUBBLICO"
+      ],
+      "uat_results": [],
+      "uat_report": "",
       "owner_ui_acceptance": []
     }
   ]

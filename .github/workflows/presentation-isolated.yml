@@ -1,5 +1,12 @@
 name: Client presentation dataset isolated Frappe acceptance
 on:
+  pull_request:
+    paths:
+      - '.github/workflows/presentation-isolated.yml'
+      - 'infra/presentation_clone.py'
+      - 'infra/client_adjustments_browser*.py'
+      - 'infra/client_adjustments_browser.cjs'
+      - 'infra/finance_*browser.cjs'
   push:
     branches:
       - feature/client-presentation-dataset-20261107

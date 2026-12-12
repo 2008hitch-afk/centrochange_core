@@ -214,12 +214,12 @@ print(json.dumps({
   }
 
   try {
-    // Nine administrative and fiscal lists remain in Archives. Patient and
+    // Eight administrative and fiscal lists remain in Archives. Patient and
     // practitioner records have their own operating views.
     const archives = [
       ['Articoli', 'item'], ['Tariffe', 'price'], ['Tipi seduta', 'appointment-type'],
       ['Servizi del centro', 'center-service'], ['Modelli pacchetto', 'package-template'],
-      ['Fatture pazienti', 'sales-invoice'], ['Fatture professionisti', 'purchase-invoice'],
+      ['Fatture pazienti', 'sales-invoice'], ['Fatture ricevute', 'purchase-invoice'],
       ['Pagamenti', 'payment-entry']
     ];
     for (const [width, height, viewport] of [[1440, 900, 'desktop'], [390, 844, 'mobile']]) {
@@ -337,7 +337,7 @@ print(json.dumps({
         await saveShot(page, `audit09-final-${cancelled ? 'cancelled' : 'confirmed'}-${viewport}.png`);
         await drawer.getByRole('button', { name: 'Torna agli archivi' }).click();
       }
-      await page.locator('.archive-menu button[aria-label="Fatture professionisti"]').click();
+      await page.locator('.archive-menu button[aria-label="Fatture ricevute"]').click();
       await openInvoice(page, env.confirmed_purchase);
       const purchaseDrawer = page.locator('.archive-detail-page');
       await purchaseDrawer.getByRole('button', { name: 'Anteprima e stampa' }).click();

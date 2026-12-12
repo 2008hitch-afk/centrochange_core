@@ -103,7 +103,7 @@ export function Availability({ boot, center, feedback }: { boot: Boot; center: s
   }
   return <>
     <Heading eyebrow="OPERATIVITÀ" title="Disponibilità" subtitle="Orari ricorrenti e assenze dei professionisti." action={<div className="button-group"><Button variant="secondary" onClick={() => setReload(value => value + 1)}>Aggiorna</Button><Button variant="secondary" onClick={() => open('absence')}>Registra assenza</Button><Button disabled={loading || !!loadError} onClick={() => open('schedule')}><Plus size={18} /> Modifica orario</Button></div>} />
-    <section className="panel"><div className="panel-toolbar"><div className="panel-title"><h2>Orari del centro</h2><p>Verifica tutte le fasce prima di salvare: le altre giornate restano invariate.</p></div></div>
+    <section className="panel"><div className="panel-toolbar"><div className="panel-title"><h2>Orari del centro</h2><p>Consulta le fasce di lavoro e le assenze per professionista.</p></div></div>
       {loadError && <p className="inline-error" role="alert">{loadError}</p>}
       {loading ? <p className="panel-loading" role="status">Caricamento…</p> : !rows.length ? <Empty title="Nessun orario configurato" /> : <div className="schedule-grid">{rows.map(row => {
         const professional = boot.practitioners.find(value => value.name === row.practitioner)
@@ -153,7 +153,7 @@ export function Availability({ boot, center, feedback }: { boot: Boot; center: s
               </div>
             </div>
           </div>
-          <label className="checkbox-row"><input type="checkbox" checked={reviewed} onChange={event => setReviewed(event.target.checked)} /> Ho verificato le fasce precedenti e quelle nuove; confermo questa modifica.</label>
+          <label className="checkbox-row"><input type="checkbox" checked={reviewed} onChange={event => setReviewed(event.target.checked)} /> Ho confrontato le fasce precedenti con quelle nuove e confermo la modifica.</label>
         </div>
       </>}
       {form === 'absence' && <div className="form-grid"><Field label="Dal" required><DateInput value={startDate} onChange={setStartDate} required /></Field><Field label="Al" required><DateInput value={endDate} onChange={setEndDate} required /></Field></div>}

@@ -1,0 +1,141 @@
+{
+  "design_id": "PREMIUM-FF2B168",
+  "status": "APPROVED",
+  "approval_ref": "https://github.com/2008hitch-afk/centrochange_core/issues/220",
+  "approval_scope": "L’Owner richiede di conservare identità e navigazione già approvate. Le immagini documentano la baseline iniziale. Il collaudo visivo della candidata spetta all’Owner.",
+  "interfaces": [
+    {
+      "interface_id": "ACCESSO",
+      "user_role": "Operatore con account",
+      "user_goal": "Accedere e orientarsi",
+      "entry_point": "Login e menu",
+      "primary_action": "Accedi e seleziona un’area",
+      "user_journey": "Operatore con account • Login e menu • Accedi e seleziona un’area",
+      "journey_steps": [
+        "Riconoscere il modulo di accesso",
+        "Aprire la sola area autorizzata"
+      ],
+      "success_outcome": "Aprire la sola area autorizzata",
+      "backend_mapping": "Sessione Frappe e appartenenze",
+      "layout_rationale": "Proseguire dal menu e dai controlli della versione di riferimento, mantenendo visibili azione e contesto anche a larghezze ridotte.",
+      "visual_identity": "Premium React Centro Change, come mostrato sulla versione ff2b168.",
+      "technical_fields_policy": "Presentare nomi operativi in italiano. Conservare numeri documento, identificativi sottostanti e controlli di accesso.",
+      "reference_screenshot": "docs/evidence/qualita-220/accesso-prima-1440.png",
+      "reference_mobile_screenshot": "docs/evidence/qualita-220/accesso-prima-390.png"
+    },
+    {
+      "interface_id": "AGENDA",
+      "user_role": "Direzione, segreteria e professionista",
+      "user_goal": "Consultare la disponibilità e prenotare",
+      "entry_point": "Agenda",
+      "primary_action": "Scegli giorno, professionista e fascia",
+      "user_journey": "Direzione, segreteria e professionista • Agenda • Scegli giorno, professionista e fascia",
+      "journey_steps": [
+        "Filtrare la settimana o il giorno",
+        "Aprire una fascia prenotabile e verificare la sede"
+      ],
+      "success_outcome": "Aprire una fascia prenotabile e verificare la sede",
+      "backend_mapping": "Patient Appointment, Branch e regole di disponibilità",
+      "layout_rationale": "Proseguire dal menu e dai controlli della versione di riferimento, mantenendo visibili azione e contesto anche a larghezze ridotte.",
+      "visual_identity": "Premium React Centro Change, come mostrato sulla versione ff2b168.",
+      "technical_fields_policy": "Presentare nomi operativi in italiano. Conservare numeri documento, identificativi sottostanti e controlli di accesso.",
+      "reference_screenshot": "docs/evidence/qualita-220/agenda-prima-1440.png",
+      "reference_mobile_screenshot": "docs/evidence/qualita-220/agenda-prima-390.png"
+    },
+    {
+      "interface_id": "SCHEDE",
+      "user_role": "Direzione, segreteria e professionista",
+      "user_goal": "Consultare persone, sedi, tariffe e attività",
+      "entry_point": "Pazienti, Professionisti, Sedi, Servizi e Disponibilità",
+      "primary_action": "Apri la scheda pertinente",
+      "user_journey": "Direzione, segreteria e professionista • Pazienti, Professionisti, Sedi, Servizi e Disponibilità • Apri la scheda pertinente",
+      "journey_steps": [
+        "Cercare il nome esposto",
+        "Leggere il dettaglio o procedere con un’azione consentita"
+      ],
+      "success_outcome": "Leggere il dettaglio o procedere con un’azione consentita",
+      "backend_mapping": "Patient, Healthcare Practitioner, Appointment Type, Branch e assegnazioni",
+      "layout_rationale": "Proseguire dal menu e dai controlli della versione di riferimento, mantenendo visibili azione e contesto anche a larghezze ridotte.",
+      "visual_identity": "Premium React Centro Change, come mostrato sulla versione ff2b168.",
+      "technical_fields_policy": "Presentare nomi operativi in italiano. Conservare numeri documento, identificativi sottostanti e controlli di accesso.",
+      "reference_screenshot": "docs/evidence/qualita-220/schede-prima-1440.png",
+      "reference_mobile_screenshot": "docs/evidence/qualita-220/schede-prima-390.png"
+    },
+    {
+      "interface_id": "ECONOMIA",
+      "user_role": "Direzione, segreteria e commercialista nei rispettivi ambiti",
+      "user_goal": "Trovare incassi, fatture e categorie comprensibili",
+      "entry_point": "Finanza e Report",
+      "primary_action": "Apri l’operazione o il documento",
+      "user_journey": "Direzione, segreteria e commercialista nei rispettivi ambiti • Finanza e Report • Apri l’operazione o il documento",
+      "journey_steps": [
+        "Leggere importi, residui e sede",
+        "Consultare una fattura oppure configurare una categoria se autorizzati"
+      ],
+      "success_outcome": "Consultare una fattura oppure configurare una categoria se autorizzati",
+      "backend_mapping": "Account, Mode of Payment, Sales/Purchase Invoice, Payment Entry e fonti economiche",
+      "layout_rationale": "Proseguire dal menu e dai controlli della versione di riferimento, mantenendo visibili azione e contesto anche a larghezze ridotte.",
+      "visual_identity": "Premium React Centro Change, come mostrato sulla versione ff2b168.",
+      "technical_fields_policy": "Presentare nomi operativi in italiano. Conservare numeri documento, identificativi sottostanti e controlli di accesso.",
+      "reference_screenshot": "docs/evidence/qualita-220/economia-prima-1440.png",
+      "reference_mobile_screenshot": "docs/evidence/qualita-220/economia-prima-390.png"
+    },
+    {
+      "interface_id": "COMPENSI",
+      "user_role": "Professionista",
+      "user_goal": "Consultare sedute e compensi personali",
+      "entry_point": "I miei compensi",
+      "primary_action": "Apri il periodo e leggi i prospetti",
+      "user_journey": "Professionista • I miei compensi • Apri il periodo e leggi i prospetti",
+      "journey_steps": [
+        "Selezionare il periodo",
+        "Verificare il proprio compenso e i documenti associati"
+      ],
+      "success_outcome": "Verificare il proprio compenso e i documenti associati",
+      "backend_mapping": "Prospetti compensi, Purchase Invoice e Payment Entry nel perimetro personale",
+      "layout_rationale": "Proseguire dal menu e dai controlli della versione di riferimento, mantenendo visibili azione e contesto anche a larghezze ridotte.",
+      "visual_identity": "Premium React Centro Change, come mostrato sulla versione ff2b168.",
+      "technical_fields_policy": "Presentare nomi operativi in italiano. Conservare numeri documento, identificativi sottostanti e controlli di accesso.",
+      "reference_screenshot": "docs/evidence/qualita-220/compensi-prima-1440.png",
+      "reference_mobile_screenshot": "docs/evidence/qualita-220/compensi-prima-390.png"
+    },
+    {
+      "interface_id": "AMMINISTRAZIONE",
+      "user_role": "Direzione, segreteria e commercialista nei rispettivi ambiti",
+      "user_goal": "Ritrovare documenti, eventi e attività",
+      "entry_point": "Archivi, Registro modifiche, Gestione accessi e Notifiche",
+      "primary_action": "Filtra e apri il dettaglio",
+      "user_journey": "Direzione, segreteria e commercialista nei rispettivi ambiti • Archivi, Registro modifiche, Gestione accessi e Notifiche • Filtra e apri il dettaglio",
+      "journey_steps": [
+        "Selezionare tipo e filtri",
+        "Verificare il dettaglio accessibile e l’eventuale collegamento"
+      ],
+      "success_outcome": "Verificare il dettaglio accessibile e l’eventuale collegamento",
+      "backend_mapping": "Archivi scoped, audit e appartenenze Frappe",
+      "layout_rationale": "Proseguire dal menu e dai controlli della versione di riferimento, mantenendo visibili azione e contesto anche a larghezze ridotte.",
+      "visual_identity": "Premium React Centro Change, come mostrato sulla versione ff2b168.",
+      "technical_fields_policy": "Presentare nomi operativi in italiano. Conservare numeri documento, identificativi sottostanti e controlli di accesso.",
+      "reference_screenshot": "docs/evidence/qualita-220/amministrazione-prima-1440.png",
+      "reference_mobile_screenshot": "docs/evidence/qualita-220/amministrazione-prima-390.png"
+    },
+    {
+      "interface_id": "PUBBLICO",
+      "user_role": "Utente pubblico",
+      "user_goal": "Prenotare il primo colloquio gratuito",
+      "entry_point": "Primo incontro",
+      "primary_action": "Conferma primo incontro",
+      "user_journey": "Utente pubblico • Primo incontro • Conferma primo incontro",
+      "journey_steps": [
+        "Scegliere modalità, direttore e orario",
+        "Inserire i dati e leggere la conferma"
+      ],
+      "success_outcome": "Inserire i dati e leggere la conferma",
+      "backend_mapping": "Disponibilità e prenotazione pubbliche del colloquio da 20 minuti",
+      "layout_rationale": "Proseguire dal menu e dai controlli della versione di riferimento, mantenendo visibili azione e contesto anche a larghezze ridotte.",
+      "visual_identity": "Premium React Centro Change, come mostrato sulla versione ff2b168.",
+      "technical_fields_policy": "Presentare nomi operativi in italiano. Conservare numeri documento, identificativi sottostanti e controlli di accesso.",
+      "reference_screenshot": "docs/evidence/qualita-220/pubblico-prima-1440.png",
+      "reference_mobile_screenshot": "docs/evidence/qualita-220/pubblico-prima-390.png"
+    }
+  ]
+}

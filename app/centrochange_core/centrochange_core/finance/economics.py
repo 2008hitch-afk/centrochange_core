@@ -23,7 +23,7 @@ def bucket():
     return dict.fromkeys(METRICS, ZERO) | {'missing': 0}
 
 
-def summarize(facts, labels, start, end, center='*', practitioner='', category=''):
+def summarize(facts, labels, start, end, center='*', practitioner='', category='', include_documents=True):
     """Only explicit line dimensions participate in filtered totals."""
     total, venues, months, documents = bucket(), defaultdict(bucket), defaultdict(bucket), []
     for row in facts:
@@ -39,7 +39,8 @@ def summarize(facts, labels, start, end, center='*', practitioner='', category='
         measure, value = row['measure'], row['amount']
         for target in (total, venues[row['center']], months[day[:7]]):
             target[measure] += value
-        documents.append({**row, 'label': labels.get(row['center'], row['center'])})
+        if include_documents:
+            documents.append({**row, 'label': labels.get(row['center'], row['center'])})
 
     def finish(values):
         margin = values['revenue'] - values['theoretical'] - values['overhead']
@@ -56,10 +57,10 @@ class Projection:
         self.centers, self.start, self.end = centers, start, end
         self.facts = []
 
-    def add(self, measure, value, day, center, doctype, name, practitioner='', category=''):
+    def add(self, measure, value, day, center, doctype, name, practitioner='', category='', line=None):
         self.facts.append(dict(measure=measure, amount=amount(value), date=str(day)[:10],
                                center=center, type=doctype, name=name,
-                               practitioner=practitioner or '', category=category or ''))
+                               practitioner=practitioner or '', category=category or '', line=line))
 
     def native(self, doctype, fields):
         return current_rows(doctype, {'cc_center':['in', list(self.centers)],'docstatus':1,
@@ -70,7 +71,7 @@ class Projection:
         # row on a mixed invoice exposes its source, never the foreign header total.
         rows = frappe.db.sql("""
             select si.name, si.currency, si.posting_date, si.cc_center, si.outstanding_amount,
-                   item.net_amount, source.name as source, source.center, source.practitioner
+                   item.idx as line_index, item.net_amount, source.name as source, source.center, source.practitioner
             from `tabSales Invoice` si
             join `tabSales Invoice Item` item on item.parent=si.name
             left join `tabCC Economic Source Link` source on source.name=item.cc_economic_source
@@ -96,7 +97,7 @@ class Projection:
                     frappe.throw('Seleziona un perimetro contabile in EUR.')
                 self.add('revenue', row.net_amount, row.posting_date, venue,
                          'Sales Invoice' if whole else 'CC Economic Source Link',
-                         name if whole else row.source, row.practitioner)
+                         name if whole else row.source, row.practitioner, line=row.line_index if whole else None)
             if whole:
                 professionals = {row.practitioner or '' for row in items}
                 self.add('receivables', first.outstanding_amount, first.posting_date,
@@ -197,7 +198,7 @@ class Projection:
 
 
 @frappe.whitelist(methods=['GET'])
-def dashboard(center, start, end, practitioner=None, category=None):
+def dashboard(center, start, end, practitioner=None, category=None, include_documents=1):
     if not allowed(write=True):
         frappe.throw('La panoramica economica è riservata alla gestione autorizzata.',frappe.PermissionError)
     start,end=_interval(start,end)
@@ -209,7 +210,28 @@ def dashboard(center, start, end, practitioner=None, category=None):
     projection=Projection(scopes,start,end)
     projection.sales(); projection.payables(); projection.payments(); projection.operating()
     labels={**scopes,SHARED:'Costi condivisi', MIXED:'Fatture multisede'}
-    data=summarize(projection.facts,labels,start,end,center,practitioner,category)
+    data=summarize(projection.facts,labels,start,end,center,practitioner,category,
+                   include_documents=bool(frappe.utils.cint(include_documents)))
+    # get_list applies native permissions and the same mixed-invoice scope used by the archive.
+    from centrochange_core.finance.documents import PRINTABLE
+    requested = defaultdict(set)
+    for row in data['documents']:
+        if row['type'] in PRINTABLE:
+            requested[row['type']].add(row['name'])
+    links = {}
+    for doctype, names in requested.items():
+        keys = sorted(names)
+        for start_at in range(0, len(keys), 500):
+            try:
+                rows = frappe.get_list(doctype, filters={'name': ['in', keys[start_at:start_at+500]],
+                    'cc_center': ['in', list(scopes)]}, fields=['name','cc_center'], page_length=500)
+            except frappe.PermissionError:
+                break
+            links.update({(doctype,r.name): r.cc_center for r in rows})
+    for row in data['documents']:
+        venue = links.get((row['type'],row['name']))
+        if venue:
+            row['archive_center'] = venue
     data['limitations']=[
         'Margine di competenza = fatturato netto − compensi maturati con rettifiche − altri costi netti. Gli scostamenti tra prospetto e fattura restano visibili nel confronto del professionista.',
         'Incassi e pagamenti seguono la data del movimento. Crediti e debiti mostrano il saldo attuale dei documenti emessi nel periodo.',

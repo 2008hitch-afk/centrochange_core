@@ -134,11 +134,9 @@ def position(patient, center):
                 'payment': payment, 'posting_pending':pending})
     # The method menu uses native accounts already configured for this synthetic company.
     company = frappe.db.get_value('Branch', center, 'cc_company')
-    methods = frappe.db.sql('''select distinct m.name from `tabMode of Payment` m
-        join `tabMode of Payment Account` a on a.parent=m.name
-        join `tabAccount` ac on ac.name=a.default_account
-        where m.enabled=1 and a.company=%s and ac.company=a.company and ac.disabled=0
-        and ac.is_group=0 and ac.account_type in ('Cash','Bank') order by m.name''', (company,), pluck=True)
+    from centrochange_core.finance.catalog import public_methods
+    options = public_methods(company)
+    methods = [m['name'] for m in options]
     family = []
     customer = frappe.db.get_value('Patient', patient, 'customer')
     if customer:
@@ -149,7 +147,7 @@ def position(patient, center):
     history.sort(key=lambda r:(r['date'],r['name']), reverse=True)
     due = [r for r in rows if r['remaining'] > 0 and not r['allocation_pending']]
     return {'patient': patient, 'customer': customer, 'sessions': rows, 'due_count': len(due),
-            'due_total': sum(_minor(r['remaining']) for r in due)/100, 'receipts': history, 'methods': methods,
+            'due_total': sum(_minor(r['remaining']) for r in due)/100, 'receipts': history, 'methods': methods, 'payment_labels': {m['name']:m['label'] for m in options},
             'pending_posting_total':sum(_minor(r['amount']) for r in history if r.get('posting_pending'))/100,
             'related_patients': family, 'unallocated_count': sum(r['allocation_pending'] for r in rows)}
 
@@ -298,16 +296,24 @@ def payment_configuration():
     accounts = current_rows('Account', {'company':company,'disabled':0,'is_group':0,
                             'account_currency':'EUR','account_type':['in',['Bank','Cash']]},
                             fields=['name','account_name','account_type'])
-    methods = current_rows('Mode of Payment', {'enabled':1}, fields=['name','type'])
-    mapped = {r.parent:r.default_account for r in current_rows('Mode of Payment Account',{'company':company},
-                                                                fields=['parent','default_account'])}
-    return {'company':company,'accounts':accounts,'methods':[
-        {**r,'account':mapped.get(r.name)} for r in methods]}
+    from centrochange_core.finance.catalog import payment_methods, payment_label
+    configured = payment_methods(company)
+    labels = {m['label'] for m in configured}
+    # Offer familiar additional methods only. Never select an unmapped method for a transaction.
+    candidates = current_rows('Mode of Payment', {'enabled': 1}, fields=['name','type'])
+    for label in ('Contanti', 'POS', 'Bonifico'):
+        if label in labels or any(payment_label(m['name'], m['type']) == label for m in configured):
+            continue
+        matches = [r for r in candidates if payment_label(r.name, r.type) == label]
+        native = next((r for r in matches if r.name == label), matches[0] if matches else None)
+        configured.append({'name': native.name if native else label, 'type': native.type if native else
+                           ('Cash' if label == 'Contanti' else 'Bank'), 'account': None, 'label': label})
+    return {'company': company, 'accounts': accounts, 'methods': configured}
 
 
 @frappe.whitelist(methods=['POST'])
 @atomic
-def configure_payment_mode(name, account, reason, request_key, expected_account=None):
+def configure_payment_mode(name, account, reason, request_key, expected_account=None, display_label=None, expected_label=None):
     """Update a single company mapping. Previously posted payments retain their GL account."""
     from centrochange_core.finance.guards import require_finance_manager
     lock()
@@ -324,6 +330,11 @@ def configure_payment_mode(name, account, reason, request_key, expected_account=
         frappe.throw('Seleziona un conto banca o cassa EUR attivo della società.',frappe.PermissionError)
     marker=serialize({'key':key})
     payload=[name,account,expected_account or '',reason]
+    if display_label is not None:
+        if not isinstance(display_label, str) or len(display_label.strip()) > 100:
+            frappe.throw('Usa un nome operativo di massimo 100 caratteri.')
+        display_label = display_label.strip()
+        payload.extend([display_label, expected_label or ''])
     existing=frappe.db.get_value('CC Audit Event',{'event_type':'PAYMENT_MODE_MAPPED','before_state':marker},
                                  'after_state',for_update=True)
     if existing:
@@ -345,10 +356,16 @@ def configure_payment_mode(name, account, reason, request_key, expected_account=
         frappe.throw('Il conto è cambiato. Ricarica la configurazione prima di salvarla.')
     if mode.type in ('Cash','Bank') and mode.type!=bank.account_type:
         frappe.throw('Il tipo di conto deve corrispondere al tipo del metodo di pagamento.')
-    if matches:
-        matches[0].default_account=account
-    else:
-        mode.append('accounts',{'company':company,'default_account':account})
+    mapping = matches[0] if matches else mode.append('accounts', {'company': company})
+    mapping.default_account = account
+    if display_label is not None:
+        from centrochange_core.finance.catalog import payment_methods
+        previous_label = next((m['custom_label'] for m in payment_methods(company) if m['name'] == name), '')
+        if previous_label != (expected_label or ''):
+            frappe.throw('Il nome del metodo è cambiato. Riapri la configurazione prima di salvare.')
+        mapping.cc_payment_label = display_label
     mode.save(ignore_permissions=True)
+    if display_label is not None and any(m['needs_label'] for m in payment_methods(company) if m['name'] == mode.name):
+        frappe.throw('Scegli un nome distinto per questo metodo di pagamento.')
     append('PAYMENT_MODE_MAPPED',mode.doctype,mode.name,{'key':key},{'previous':previous,'payload':payload},reason)
     return {'name':mode.name,'account':account,'replay':False}

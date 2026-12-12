@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { type FinanceBoot, type Row, displayDate, finance, money, requestKey, romeToday } from './api'
+import { type ExpenseCategory, type FinanceBoot, type Row, displayDate, finance, money, requestKey, romeToday } from './api'
 import { Button, Chip, DateInput, Empty, Field, FormError, Modal, SearchableSelect, type Feedback, useAction } from './ui'
 import { demoText } from './demo_labels'
+import { paymentMethodLabel } from './display_names'
 
 type Props = { center: string; boot: FinanceBoot; feedback: Feedback; onChange?: () => void }
-type Queue = { rows: Row[]; has_more: boolean; shared_cost_centers: string[]; supplier_groups: string[]; payment_modes: string[] }
+type Queue = { rows: Row[]; has_more: boolean; shared_cost_centers: string[]; supplier_groups: string[]; payment_modes: string[]; payment_labels?: Record<string,string> }
 type Detail = { lines: Row[]; tax_total: number; originals: Row[]; payments: Row[] }
 type Choice = 'capture'|'complete_source'|'bind_supplier'|'create_supplier'|'draft'|'submit'|'pay'|'cancel'|'amend'
 type Line = { description: string; qty: string; rate: string }
@@ -42,7 +43,7 @@ export function SupplierIntake({center,boot,feedback,onChange}:Props) {
     return ()=>{live=false}
   },[center,query,offset,epoch])
   const done=()=>{choose(null);select(null);refresh(n=>n+1);onChange?.()}
-  return <section className="panel" aria-label="Fatture ricevute">
+  return <section className="panel panel-body finance-panel" aria-label="Fatture ricevute">
     <div className="section-head"><h2>Fatture ricevute</h2>{boot.can_write && <Button onClick={()=>choose('capture')}>Acquisisci fattura</Button>}</div>
     <form className="form-grid" onSubmit={e=>{e.preventDefault();setOffset(0);setQuery(search.trim())}}>
       <Field label="Cerca fattura o fornitore"><input type="search" value={search} onChange={e=>setSearch(e.target.value)}/></Field>
@@ -53,7 +54,7 @@ export function SupplierIntake({center,boot,feedback,onChange}:Props) {
     {queue && (queue.rows.length ? <div className="table-scroll"><table><thead><tr><th>Documento</th><th>Fornitore</th><th>Data</th><th>Totale</th><th>Residuo</th><th>Stato</th></tr></thead><tbody>
       {queue.rows.map(r=><tr key={text(r.name)}><td><button className="link-button" onClick={()=>select(r)}>{text(r.invoice_number) || 'Originale da verificare'}</button></td><td>{demoText(r.issuer_name) || '—'}</td>
         <td>{displayDate(r.invoice_date) || '—'}</td><td>{money(r.total)}</td><td>{r.native ? money((r.native as Row).outstanding_amount) : '—'}</td>
-        <td><Chip>{states[text(r.state)] || text(r.state)}</Chip></td></tr>)}</tbody></table></div> : <Empty title="Nessuna fattura ricevuta" />)}
+        <td><Chip>{states[text(r.state)] || text(r.state)}</Chip></td></tr>)}</tbody></table></div> : <Empty title="Nessuna fattura ricevuta" detail={query ? "Prova con un altro numero o fornitore." : "Le fatture ricevute appariranno qui dopo l’acquisizione."} />)}
     {queue && (offset>0 || queue.has_more) && <div className="form-actions"><Button variant="secondary" disabled={!offset} onClick={()=>setOffset(offset-50)}>Precedenti</Button><Button variant="secondary" disabled={!queue.has_more} onClick={()=>setOffset(offset+50)}>Successive</Button></div>}
 
     {selected && queue && !choice && <SourceDetail source={selected} writable={boot.can_write} onClose={()=>select(null)} onChoose={choose}/>}
@@ -83,10 +84,10 @@ function SourceDetail({source,writable,onClose,onChoose}:{source:Row;writable:bo
     <p>{demoText(source.issuer_name)} · {states[state] || state} · {money(source.total)}</p>
     {source.problem ? <p role="status">{text(source.problem)}</p> : null}
     <FormError error={error}/>
-    {detail && <><ul>{detail.lines.map((l,i)=><li key={i}>{text(l.description)} · {text(l.qty)} × {money(l.rate)}</li>)}</ul>
+    {detail && <><ul className="finance-catalog">{detail.lines.map((l,i)=><li key={i}><span>{text(l.description)}</span><strong>{text(l.qty)} × {money(l.rate)}</strong></li>)}</ul>
       {native && <p>{native.cc_cost_scope==='Shared'?'Costo condiviso':'Costo della sede'} · Residuo {money(native.outstanding_amount)}</p>}
       {detail.originals.map(f=><p key={text(f.file_url)}><a href={text(f.file_url)} download>Scarica originale privato · {text(f.file_name)}</a></p>)}
-      <h3>Pagamenti</h3>{detail.payments.length ? <ul>{detail.payments.map(p=><li key={text(p.name)}>{displayDate(p.posting_date)} · {money(p.allocated_amount)} · {demoText(p.mode_of_payment)} {Number(p.docstatus)===2?'(annullato)':''}</li>)}</ul> : <p>Nessun pagamento registrato.</p>}
+      <h3>Pagamenti</h3>{detail.payments.length ? <ul>{detail.payments.map(p=><li key={text(p.name)}>{displayDate(p.posting_date)} · {money(p.allocated_amount)} · {paymentMethodLabel(p.mode_of_payment)} {Number(p.docstatus)===2?'(annullato)':''}</li>)}</ul> : <p>Nessun pagamento registrato.</p>}
       {writable && <div className="form-actions">{allowed.map(c=><Button variant="secondary" key={c} onClick={()=>onChoose(c)}>{actions[c]}</Button>)}</div>}</>}
   </Modal>
 }
@@ -134,7 +135,7 @@ function IntakeForm({choice,center,boot,queue,feedback,selected,onClose,onSucces
     }
     return finance('incoming.'+method,args,true)
   }
-  const expenseAccounts=boot.accounts.filter(a=>a.root_type==='Expense' && !a.disabled)
+  const expenseAccounts=(boot.expense_categories || []).filter(a=>a.active).map(a=>({value:a.name,label:a.label}))
   const options=(xs:string[])=>xs.map(v=>({value:v,label:demoText(v)||v}))
   return <Modal title={actions[choice]} onClose={onClose}><form className="stack" onSubmit={e=>{e.preventDefault();void run(save,'Operazione registrata.')}}>
     {capture && <Field label="Modalità"><select value={channel} onChange={e=>{setChannel(e.target.value);setFile(null)}}><option value="Manual">Inserimento manuale</option><option value="XML">Carica XML</option><option value="PDF">Carica PDF da trascrivere</option></select></Field>}
@@ -155,36 +156,42 @@ function IntakeForm({choice,center,boot,queue,feedback,selected,onClose,onSucces
     </>}
     {choice==='bind_supplier' && <SearchableSelect label="Fornitore" options={boot.suppliers.map(valueName)} value={supplier} onChange={setSupplier} required/>}
     {choice==='create_supplier' && <><SearchableSelect label="Gruppo fornitori" options={options(queue.supplier_groups)} value={group} onChange={setGroup} required/><Field label="Tipo di fornitore"><select value={supplierType} onChange={e=>setSupplierType(e.target.value)}><option value="Company">Società</option><option value="Individual">Persona fisica</option></select></Field></>}
-    {choice==='draft' && detail && <>{detail.lines.map((l,i)=><div className="form-grid" key={i}><SearchableSelect label={text(l.description)} options={boot.items.filter(r=>r.is_purchase_item && !r.disabled && !r.is_stock_item).map(valueName)} value={items[i]||''} onChange={v=>setItems(x=>({...x,[i]:v}))} required/><SearchableSelect label={`Categoria specifica riga ${i+1}`} empty="Usa categoria della fattura" options={expenseAccounts.filter(a=>!a.is_group).map(valueName)} value={lineCategories[i]||''} onChange={v=>setLineCategories(x=>({...x,[i]:v}))}/></div>)}
+    {choice==='draft' && detail && <>{detail.lines.map((l,i)=><div className="form-grid" key={i}><SearchableSelect label={text(l.description)} options={boot.items.filter(r=>r.is_purchase_item && !r.disabled && !r.is_stock_item).map(valueName)} value={items[i]||''} onChange={v=>setItems(x=>({...x,[i]:v}))} required/><SearchableSelect label={`Categoria specifica riga ${i+1}`} empty="Usa categoria della fattura" options={expenseAccounts} value={lineCategories[i]||''} onChange={v=>setLineCategories(x=>({...x,[i]:v}))}/></div>)}
       {detail.tax_total>0 && <SearchableSelect label="Conto imposte" options={boot.accounts.filter(a=>a.account_type==='Tax'&&!a.is_group&&!a.disabled).map(valueName)} value={taxAccount} onChange={setTaxAccount} required/>}
       <Field label="Competenza"><select value={scope} onChange={e=>setScope(e.target.value)}><option value="Center">Sede corrente</option><option value="Shared">Costo condiviso</option></select></Field>
       {scope==='Shared' && <SearchableSelect label="Centro di costo condiviso" options={options(queue.shared_cost_centers)} value={shared} onChange={setShared} required/>}</>}
-    {(choice==='draft'||choice==='amend') && <><SearchableSelect label="Categoria di spesa" options={expenseAccounts.filter(a=>!a.is_group).map(valueName)} value={expense} onChange={setExpense} required/><Field label="Scadenza" required><DateInput value={due} onChange={setDue} required/></Field></>}
+    {(choice==='draft'||choice==='amend') && <><SearchableSelect label="Categoria di spesa" options={expenseAccounts} value={expense} onChange={setExpense} required/><Field label="Scadenza" required><DateInput value={due} onChange={setDue} required/></Field></>}
     {['draft','amend','pay'].includes(choice) && <Field label="Data registrazione" required><DateInput value={date} onChange={setDate} required/></Field>}
-    {choice==='pay' && <><Field label="Importo pagato" required><input type="number" min="0.01" step="0.01" value={amount} max={Number((selected?.native as Row)?.outstanding_amount)} onChange={e=>setAmount(e.target.value)} required/></Field><SearchableSelect label="Metodo di pagamento" options={options(queue.payment_modes)} value={mode} onChange={setMode} required/></>}
+    {choice==='pay' && <><Field label="Importo pagato" required><input type="number" min="0.01" step="0.01" value={amount} max={Number((selected?.native as Row)?.outstanding_amount)} onChange={e=>setAmount(e.target.value)} required/></Field><SearchableSelect label="Metodo di pagamento" options={queue.payment_modes.map(v=>({value:v,label:paymentMethodLabel(v,queue.payment_labels)}))} value={mode} onChange={setMode} required/></>}
     <Field label="Motivo dell’operazione" required><textarea value={reason} onChange={e=>setReason(e.target.value)} required maxLength={2000}/></Field>
     <FormError error={detailError || error}/><Button type="submit" disabled={busy || (choice==='draft' && !detail)}>Conferma</Button>
   </form></Modal>
 }
 
-export function ExpenseConfiguration({center,boot,feedback,onChange}:Props) {
-  const [open,setOpen]=useState(false)
-  const [added,setAdded]=useState<string[]>([])
-  const [title,setTitle]=useState(''),[group,setGroup]=useState(''),[reason,setReason]=useState('')
-  const {busy,error,run}=useAction(feedback,()=>{setOpen(false);setTitle('');setReason('');onChange?.()})
-  const costs=boot.accounts.filter(a=>a.root_type==='Expense' && !a.disabled)
-  const categories=[...new Set([...costs.filter(a=>!a.is_group).map(a=>text(a.name)),...added])]
-  useEffect(()=>{setAdded([]);setOpen(false)},[center])
-  return <section className="panel"><div className="section-head"><h2>Categorie di spesa</h2>{boot.is_manager && <Button onClick={()=>setOpen(true)}>Nuova categoria</Button>}</div>
-    {categories.length?<ul>{categories.map(v=><li key={v}>{demoText(v)}</li>)}</ul>:<Empty title="Nessuna categoria disponibile"/>}
-    {open && <Modal title="Nuova categoria di spesa" onClose={()=>setOpen(false)}><form className="stack" onSubmit={e=>{e.preventDefault();void run(async()=>{
-      const result=await finance<{name:string}>('incoming.create_expense_category',{center,title,parent_account:group,reason},true)
-      setAdded(old=>[...old,result.name])
-    },'Categoria registrata nel piano dei conti.')}}>
-      <Field label="Nome categoria" required><input value={title} onChange={e=>setTitle(e.target.value)} required/></Field>
-      <SearchableSelect label="Gruppo contabile costi" options={costs.filter(a=>a.is_group).map(valueName)} value={group} onChange={setGroup} required/>
-      <Field label="Motivo" required><textarea value={reason} onChange={e=>setReason(e.target.value)} required/></Field>
-      <FormError error={error}/><Button type="submit" disabled={busy}>Salva categoria</Button>
+export function ExpenseConfiguration({center,boot,feedback,onSaved}: Props & {onSaved:(rows:ExpenseCategory[])=>void}) {
+  const [editing,setEditing]=useState<ExpenseCategory|'new'|null>(null)
+  const [title,setTitle]=useState(''), [enabled,setEnabled]=useState(true), [reason,setReason]=useState('')
+  const [showInactive,setShowInactive]=useState(false)
+  const {busy,error,run}=useAction(feedback,()=>setEditing(null))
+  const rows=boot.expense_categories || []
+  const visible=rows.filter(c=>c.active || showInactive)
+  const edit=(category:ExpenseCategory|'new')=>{
+    setEditing(category); setTitle(category==='new'?'':category.label);setEnabled(category==='new'||category.active);setReason('')
+  }
+  return <section className="panel finance-panel finance-settings"><div className="section-head"><h2>Categorie di spesa</h2>
+    {boot.is_manager && <Button variant="secondary" onClick={()=>edit('new')}>Nuova categoria</Button>}</div>
+    {rows.some(c=>!c.active) && <label className="check"><input type="checkbox" checked={showInactive} onChange={e=>setShowInactive(e.target.checked)}/> Mostra anche le categorie disattivate</label>}
+    {visible.length ? <ul className="finance-catalog">{visible.map(c=><li key={c.name}><span>{c.label} {!c.active && <Chip>Disattivata</Chip>}</span>
+      {boot.is_manager && <Button variant="ghost" aria-label={'Modifica '+c.label} onClick={()=>edit(c)}>Modifica</Button>}</li>)}</ul> : <Empty title="Nessuna categoria disponibile" detail="Le categorie attive saranno disponibili per classificare le nuove spese."/>}
+    {editing && <Modal title={editing==='new'?'Nuova categoria di spesa':'Modifica categoria di spesa'} onClose={()=>setEditing(null)}><form className="stack" onSubmit={e=>{e.preventDefault();void run(async()=>{
+      const rows=await finance<ExpenseCategory[]>('catalog.save_category',{center,title,reason,active:enabled?1:0,
+        account:editing==='new'?null:editing.name,modified:editing==='new'?null:editing.modified},true)
+      onSaved(rows)
+    },'Categoria salvata.')}}>
+      <Field label="Nome categoria" required><input value={title} onChange={e=>setTitle(e.target.value)} required maxLength={100}/></Field>
+      {editing!=='new' && <Field label="Stato"><select value={enabled?'active':'inactive'} onChange={e=>setEnabled(e.target.value==='active')}><option value="active">Attiva</option><option value="inactive">Disattivata per le nuove spese</option></select></Field>}
+      <Field label="Motivo della modifica" required><textarea value={reason} onChange={e=>setReason(e.target.value)} required maxLength={2000}/></Field>
+      <FormError error={error}/><Button type="submit" disabled={busy || !title.trim() || !reason.trim()}>Salva categoria</Button>
     </form></Modal>}
   </section>
 }
