@@ -322,7 +322,7 @@ test('AUDIT-04 UX-04-08: eventi della seduta nel medesimo drawer, ritorno e tast
   await page.screenshot({ path: info.outputPath(`patient-appointment-drawer-${info.project.name}.png`), fullPage: true })
   await drawer.getByRole('button', { name: 'Torna alla scheda paziente' }).click()
   await expect(drawer.getByRole('heading', { name: 'Paziente Sintetico' })).toBeVisible()
-  await expect(drawer.getByRole('heading', { name: /Sedute/ })).toBeVisible()
+  await expect(drawer.getByRole('heading', { name: 'Sedute', exact: true })).toBeVisible()
   await expect(visit).toBeFocused()
   expect(await drawer.evaluate(element => element.scrollTop)).toBeGreaterThanOrEqual(previous - 3)
 })
