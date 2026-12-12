@@ -1,22 +1,26 @@
 # Runtime UAT Centro Change
 
-Rilevazione dell’11 dicembre 2026. Il frontend UAT risponde sul loopback 8082 del server condiviso. Il reverse proxy inoltra le richieste al Site `centrochange.local`. I sei container applicativi `cc156-clean-uat-*` usano la stessa immagine. MariaDB e i due Redis sono servizi separati. [Stato operativo](STATUS.md) · [Evidenza di verifica](https://github.com/2008hitch-afk/centrochange_core/issues/207#issuecomment-7622910619).
+Finestra dell’11–12 dicembre 2026 UTC, ambiente pre-consegna. Il proxy inoltra il traffico UAT verso la porta locale 8082. Sei container applicativi, un Site `centrochange.local`, MariaDB e due Redis. [Stato operativo](STATUS.md) · [Misure e prove della finestra](https://github.com/2008hitch-afk/centrochange_core/issues/207#issuecomment-7622910619).
 
 | Identità installata | Valore |
 |---|---|
-| Revisione del pacchetto (label `centrochange.source`) | `b75455756cd3d182e0031aef27166e9a967a941a` |
-| Base backend di provenienza (label `centrochange.backend_installed_source`) | `1f88207c6a71c4bf0252b912fe83313337cab16f` |
-| Immagine | `cc156-directors:b754557` |
-| Indice OCI locale | `sha256:bc259cf1ba00bcca750dea1afe91b064f3c4ec5c92a2b7ef7f6e6e27dea52212` |
-| Manifest linux/amd64 | `sha256:bb302e88aab8e1a5d775753cd8bb5310d52a01c600f0e1a4634fba9149edad32` |
-| Configurazione immagine | `sha256:998a39e96c625e5bde28e7862bbd7ffdba4a42899e7161b80a02bbafc71eb079` |
+| Revisione applicativa verificata | `79d5856c9efff3ccdddd061e5839defb14bbf0d7` |
+| Merge prodotto su main | `a10286cd607cf21b5b7e6302d45e4682483a6624` |
+| Albero Git comune alla candidata e al merge | `250f6ebe5a8ed5bf7ac94fbdc590fbf0a95dd6ab` |
+| Base backend usata dal verificatore | `1f88207c6a71c4bf0252b912fe83313337cab16f` |
+| Immagine | `cc207-uat-candidate:79d5856c9eff` |
+| Manifest OCI linux/amd64 e ID Docker locale | `sha256:7b718e365bd94a382076c50f9ac12ac81dd3eb62313313efd73b0821ad3ffa8d` |
+| Configurazione OCI | `sha256:f0a2771341aafadd72ce1e1346df04ef08763083eb3a02f371bfb44d857b6afd` |
+| Distribuzione | Release privata `478990034`, inventario `sha256:fe2ed5de18c31fecdc35e8100ebd3ffd84170981499355a3f42e434f64735dca` |
 | Backend | Frappe 16.50.0, ERPNext 16.50.0, Marley Healthcare 16.6.1, Builder 1.35.1, centrochange_core 0.0.1 |
-| Frontend | React 19.3.1 nel lockfile della revisione installata |
-| Servizi dati | MariaDB 11.8.8, Redis 8.6.5 per cache e code |
+| Frontend | React 19.3.1 |
+| Servizi dati | MariaDB 11.8.8 e Redis 8.6.5 per cache e code |
+
+Il checkpoint cifrato di finestra ha SHA-256 `3c9253f4cd837ab84a1ce7d689c1b9d546a1a1736485786752907dd63dff89d2` e ha superato il ripristino isolato. Confrontati prima e dopo la migrazione 179 tabelle, 2.479 righe, 734 grant, configurazione e file del Site. Cinque ID tecnici di righe figlie di Page sono stati rigenerati; verificati ordine, proprietà e riferimenti. Il ritorno sullo stesso storage alla precedente immagine `b754557`, indice `sha256:bc259cf1ba00bcca750dea1afe91b064f3c4ec5c92a2b7ef7f6e6e27dea52212`, è stato provato su clone con scritture successive alla migrazione. La vecchia revisione conserva il difetto di autorizzazione delle note: il suo uso di recupero è limitato a ingressi chiusi.
 
 ## Verifiche dopo un cambio release
 
 1. Leggere l’ID immagine dei container frontend, backend, worker short/long, scheduler e WebSocket. Controllare etichetta sorgente, piattaforma, digest e versioni installate. La [ricetta di build](../infra/Dockerfile.single-stack-full) verifica i commit upstream e il [manifest](../infra/full-single-stack-manifest.json) della revisione scelta.
-2. Confrontare i file installati con il manifest del commit rilasciato. Confrontare anche gli asset ricevuti via HTTP con la stessa revisione. Nella verifica dell’11 dicembre corrispondevano tutti i 303 file applicativi e i cinque asset HTTP. Il bundle `app.js` misurava 461.751 byte, SHA-256 `4108456733ec94ff91c92b2c271f05ee5058eb7f921a2a1eaa0fb080c8741eac`.
+2. Confrontare i file installati con il manifest del commit rilasciato. Confrontare anche gli asset ricevuti via HTTP con la stessa revisione. Il 12 dicembre i 303 file del container backend corrispondevano alla revisione applicativa. I cinque asset Premium corrispondevano ai file Git. Il bundle `app.js` misura 460.019 byte, SHA-256 `320200892fc65aa5c5726bd6810639f0ce053aaf09ed66911d46809414519134`.
 3. Controllare il ping HTTP, i processi worker e scheduler, entrambi i Redis e l’upgrade WebSocket. Registrare la revisione e le prove dei flussi funzionali nella [matrice](qa/FUNCTIONAL-COVERAGE-MATRIX.md).
 4. Verificare spazio, checkpoint e ripristino isolato prima del rilascio. Il ritorno all’immagine precedente deve conservare le scritture effettuate dopo il cambio. [Manutenzione UAT](../infra/README.md) · [Backup e ripristino](DEV-BACKUP-RUNBOOK.md).
