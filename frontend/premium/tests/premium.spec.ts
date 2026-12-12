@@ -2083,7 +2083,7 @@ test('AUDIT-05: seduta futura mantiene pagamento In programma nel nuovo Report',
   await mockApi(page)
   await mockApprovedReport(page,[approvedReportRow({
     name:'APP-FUTURE',appointment_date:'2099-01-01',
-    patient_name:'Paziente Futuro',status:'Open',cc_performed:0,
+    patient:'PAT-FUTURE',patient_name:'Paziente Futuro',status:'Open',cc_performed:0,
     cc_classified_future:true,cc_closure_state:'Pending',
     operational_payment:{state:'In programma',remaining_cents:0}
   })])
@@ -2550,22 +2550,24 @@ test('CORE #173: Popover calendario su toolbar destra rimane allineato a destra 
 
   const popover = page.locator('.cc-date-popover')
   await expect(popover).toBeVisible()
-  if (testInfo.project.name === 'desktop') {
-    await expect(popover).toHaveClass(/align-right/)
-  } else {
-    await expect(popover).toHaveClass(/align-left/)
-  }
   const popoverBox = await popover.boundingBox()
   const viewport = page.viewportSize()
   expect(popoverBox).not.toBeNull()
   expect(viewport).not.toBeNull()
   if (popoverBox && viewport) {
+    const inputBox = await trigger.locator('..').boundingBox()
+    expect(inputBox).not.toBeNull()
+    if (inputBox && testInfo.project.name === 'desktop') {
+      expect(Math.abs(popoverBox.x + popoverBox.width - inputBox.x - inputBox.width)).toBeLessThan(3)
+    } else if (inputBox) {
+      expect(Math.abs(popoverBox.x - inputBox.x)).toBeLessThan(3)
+    }
     expect(popoverBox.x).toBeGreaterThanOrEqual(0)
     expect(popoverBox.x + popoverBox.width).toBeLessThanOrEqual(viewport.width + 5)
   }
 
   if (testInfo.project.name === 'desktop') {
-    await page.screenshot({ path: '../../docs/evidence/issue-173/fixed-calendar-report-toolbar-desktop.png' })
+    await page.screenshot({ path: testInfo.outputPath('calendario-toolbar.png') })
   }
 })
 

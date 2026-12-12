@@ -40,6 +40,11 @@ function failureMessage(payload: Row, status: number, write: boolean): string {
     return 'I dati sono cambiati. Aggiorna la pagina e controlla quanto è già stato registrato.'
   if (/superare il residuo|supera il residuo|saldo disponibile/.test(reason))
     return 'Verifica l’importo. Il pagamento deve rientrare nel residuo da saldare.'
+  if (reason === 'scegli un nome distinto per questo metodo di pagamento.' || reason === 'esiste già una categoria con questo nome.')
+    return 'Questo nome è già utilizzato. Scegli un nome distinto.'
+  if (reason === 'la categoria è cambiata. riapri la configurazione prima di salvare.' ||
+      reason === 'il nome del metodo è cambiato. riapri la configurazione prima di salvare.')
+    return 'La configurazione è cambiata. Riaprila per verificare i valori aggiornati.'
   if (/metodo di pagamento|conto.*(abilitato|configurat)/.test(reason))
     return 'Verifica il metodo di pagamento configurato per la sede.'
   if (/già fatturat|già liquidat|già registrat|già pagat/.test(reason))

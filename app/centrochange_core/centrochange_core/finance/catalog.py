@@ -37,6 +37,8 @@ def install():
     create_custom_fields({'Account': [
         {'fieldname': 'cc_expense_label', 'label': 'Categoria di spesa', 'fieldtype': 'Data', 'read_only': 1, 'no_copy': 1},
         {'fieldname': 'cc_expense_inactive', 'label': 'Categoria di spesa disattivata', 'fieldtype': 'Check', 'read_only': 1, 'no_copy': 1},
+    ], 'Mode of Payment Account': [
+        {'fieldname': 'cc_payment_label', 'label': 'Nome operativo del metodo', 'fieldtype': 'Data', 'read_only': 1, 'no_copy': 1},
     ]})
     from centrochange_core.dev_bootstrap import COMPANY
     if frappe.conf.get('cc_synthetic_dev') != 1 or not frappe.db.exists('Company', COMPANY):
@@ -113,7 +115,7 @@ def payment_label(name, kind=''):
 def payment_methods(company):
     if not company:
         return []
-    rows = frappe.db.sql('''select m.name, m.type, a.name as account, a.account_name
+    rows = frappe.db.sql('''select m.name, m.type, a.name as account, x.cc_payment_label
         from `tabMode of Payment` m join `tabMode of Payment Account` x on x.parent=m.name
         join `tabAccount` a on a.name=x.default_account join `tabCompany` c on c.name=x.company
         where m.enabled=1 and x.company=%s and a.company=x.company and a.disabled=0 and a.is_group=0
@@ -122,14 +124,17 @@ def payment_methods(company):
     groups = defaultdict(list)
     for row in rows:
         groups[(payment_label(row.name, row.type), row.account)].append(row)
-    counts = Counter(label for label, _ in groups)
     result = []
     for (label, account), group in groups.items():
         chosen = next((r for r in group if r.name == label), group[0])
-        display = label if counts[label] == 1 else f'{label} · {chosen.account_name}'
-        result.append({'name': chosen.name, 'type': chosen.type, 'account': account, 'label': display})
+        custom_label = chosen.cc_payment_label or ''
+        result.append({'name': chosen.name, 'type': chosen.type, 'account': account,
+                       'label': custom_label or label, 'custom_label': custom_label, 'default_label': label})
+    counts = Counter(method['label'].casefold() for method in result)
+    for method in result:
+        method['needs_label'] = counts[method['label'].casefold()] > 1
     return sorted(result, key=lambda mode: mode['label'].casefold())
 
 
 def public_methods(company):
-    return [{key: mode[key] for key in ('name', 'type', 'label')} for mode in payment_methods(company)]
+    return [{key: mode[key] for key in ('name', 'type', 'label')} for mode in payment_methods(company) if not mode['needs_label']]

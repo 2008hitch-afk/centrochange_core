@@ -141,7 +141,7 @@ export function PatientBilling({patient, center, canWrite, feedback, onChange}: 
 
 
 type PaymentSettings = {
-  company: string; methods: {name:string; type:string; account:string|null; label:string}[]
+  company: string; methods: {name:string; type:string; account:string|null; label:string; custom_label?:string; default_label?:string; needs_label?:boolean}[]
   accounts: {name:string; account_name:string; account_type:string}[]
 }
 export function PaymentConfiguration({feedback}: {feedback:Feedback; center?:string; boot?:unknown}) {
@@ -150,6 +150,7 @@ export function PaymentConfiguration({feedback}: {feedback:Feedback; center?:str
   const [method,setMethod]=useState('')
   const [open,setOpen]=useState(false)
   const [newName,setNewName]=useState('')
+  const [displayLabel,setDisplayLabel]=useState('')
   const [account,setAccount]=useState('')
   const [reason,setReason]=useState('')
   const [busy,setBusy]=useState(false)
@@ -164,7 +165,8 @@ export function PaymentConfiguration({feedback}: {feedback:Feedback; center?:str
   async function save() {
     if(!data || busy) return
     const name=method==='__new__'?newName.trim():method
-    const payload={name,account,reason,expected_account:data.methods.find(m=>m.name===name)?.account || ''}
+    const original=data.methods.find(m=>m.name===name)
+    const payload={name,account,reason,expected_account:original?.account || '',display_label:displayLabel.trim(),expected_label:original?.custom_label || ''}
     const serialized=JSON.stringify(payload)
     if(retry.current.payload!==serialized)retry.current={key:requestKey(),payload:serialized}
     setBusy(true);setError('')
@@ -176,16 +178,19 @@ export function PaymentConfiguration({feedback}: {feedback:Feedback; center?:str
   const selected = data?.methods.find(m=>m.name===method)
   const accounts = (data?.accounts || []).filter(a=>!selected || !['Cash','Bank'].includes(selected.type) || a.account_type===selected.type)
   const openForm = (name:string) => {
-    setMethod(name); setAccount(data?.methods.find(m=>m.name===name)?.account || '');setNewName('');setReason('');setError('');setOpen(true)
+    const entry=data?.methods.find(m=>m.name===name)
+    setDisplayLabel(entry?.custom_label || '');setMethod(name); setAccount(entry?.account || '');setNewName('');setReason('');setError('');setOpen(true)
   }
   return <section className="panel finance-panel finance-settings"><div className="section-head"><h2>Metodi di pagamento</h2>
     <Button variant="secondary" onClick={()=>openForm('')} disabled={!data}>Configura metodo</Button></div>
     <FormError error={open?'':error}/>{!data && !error && <p role="status">Caricamento metodi…</p>}
     {data && (data.methods.some(m=>m.account) ? <ul className="finance-catalog">{data.methods.filter(m=>m.account).map(m=><li key={m.name}>
-      <span>{m.label || paymentMethodLabel(m.name)}</span><Button variant="ghost" onClick={()=>openForm(m.name)} aria-label={'Modifica '+m.label}>Modifica</Button></li>)}</ul> : <Empty title="Nessun metodo configurato" detail="Configura un metodo per registrare incassi e pagamenti."/>)}
+      <span>{m.label || paymentMethodLabel(m.name)}{m.needs_label && <small className="finance-line">Nome da distinguere</small>}</span><Button variant="ghost" onClick={()=>openForm(m.name)} aria-label={'Modifica '+m.label}>Modifica</Button></li>)}</ul> : <Empty title="Nessun metodo configurato" detail="Configura un metodo per registrare incassi e pagamenti."/>)}
     {open && data && <Modal title="Configura metodo di pagamento" onClose={()=>setOpen(false)}><form className="stack" onSubmit={e=>{e.preventDefault();void save()}}>
-      <Field label="Metodo" required><select required value={method} onChange={e=>{setMethod(e.target.value);setAccount(data.methods.find(m=>m.name===e.target.value)?.account || '')}}><option value="">Seleziona metodo</option>{data.methods.map(m=><option key={m.name} value={m.name}>{m.label || paymentMethodLabel(m.name)}</option>)}<option value="__new__">Altro metodo…</option></select></Field>
+      <Field label="Metodo" required><select required value={method} onChange={e=>openForm(e.target.value)}><option value="">Seleziona metodo</option>{data.methods.map(m=><option key={m.name} value={m.name}>{m.label || paymentMethodLabel(m.name)}{m.needs_label ? ' · '+(data.accounts.find(a=>a.name===m.account)?.account_name || '') : ''}</option>)}<option value="__new__">Altro metodo…</option></select></Field>
       {method==='__new__' && <Field label="Nome del nuovo metodo" required><input required maxLength={100} value={newName} onChange={e=>setNewName(e.target.value)}/></Field>}
+      {method && method!=='__new__' && <Field label="Nome mostrato agli operatori"><input maxLength={100} value={displayLabel} placeholder={selected?.default_label || selected?.label} onChange={e=>setDisplayLabel(e.target.value)}/></Field>}
+      {selected?.needs_label && <p className="scope-note">Più metodi usano questo nome. Assegna un nome distinto per renderli riconoscibili durante l’incasso.</p>}
       <Field label="Conto di destinazione" required><select required value={account} onChange={e=>setAccount(e.target.value)}><option value="">Seleziona conto</option>{accounts.map(a=><option key={a.name} value={a.name}>{a.account_name==='Cash'?'Cassa':a.account_name==='Bank'?'Banca':a.account_name}</option>)}</select></Field>
       {method && !accounts.length && <p role="status">Manca un conto compatibile. Chiedi alla gestione di configurare il conto di destinazione.</p>}
       <Field label="Motivazione" required><input required maxLength={2000} value={reason} onChange={e=>setReason(e.target.value)}/></Field>

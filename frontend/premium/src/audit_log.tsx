@@ -40,7 +40,11 @@ const labels: Record<string, string> = {
   SDI_SIMULATED_QUEUED: 'Invio SdI simulato accodato', SDI_SIMULATED_RESULT: 'Esito SdI simulato registrato',
   SDI_SIMULATED_INBOUND_RETAINED: 'Risposta SdI simulata conservata',
   TS_SIMULATED_SUBMITTED: 'Invio TS simulato registrato', TS_SIMULATED_RESULT: 'Esito TS simulato registrato',
-  TS_SYNTHETIC_INPUT_REVIEWED: 'Dati TS sintetici rivisti', PUBLIC_FIRST_MEETING_ASSIGNMENT: 'Primo incontro assegnato'
+  TS_SYNTHETIC_INPUT_REVIEWED: 'Dati TS sintetici rivisti', PUBLIC_FIRST_MEETING_ASSIGNMENT: 'Primo incontro assegnato',
+  PUBLIC_FIRST_MEETING_MODE: 'Modalità del primo incontro registrata',
+  PUBLIC_FIRST_MEETING_POTENTIAL_DUPLICATE: 'Anagrafica da verificare per il primo incontro',
+  BOOKING_CONFIRMATION_QUEUED: 'Conferma del primo incontro preparata',
+  EXPENSE_ACCOUNT_CONFIGURED: 'Categoria di spesa aggiornata'
 }
 const eventName = (value: unknown) => labels[String(value)] ?? 'Modifica registrata'
 const systemReasons: Record<string, string> = {
@@ -48,11 +52,20 @@ const systemReasons: Record<string, string> = {
   'Scheduled administrative condition reconciliation': 'Verifica automatica delle condizioni amministrative',
   'Scheduled payment-rule catch-up': 'Verifica automatica delle regole di pagamento'
 }
+const publicBookingActor = 'cc-public-booking-service@example.invalid'
+const publicBookingReasons: Record<string, string> = {
+  'First-meeting ingress': 'Richiesta di primo incontro ricevuta dal modulo pubblico',
+  'First-meeting confirmation': 'Gestione della conferma del primo incontro',
+  'First-meeting confirmation stored without dispatch': 'Conferma del primo incontro conservata senza invio',
+  'First-meeting confirmation enqueued for dispatch': 'Conferma del primo incontro in attesa di invio',
+  'Segreteria triage required: public first meeting with existing email identity': 'Email già presente. La segreteria deve verificare l’anagrafica.'
+}
 const reasonName = (row: Row) => {
   const raw = String(row.reason ?? '—'), event = String(row.event_type ?? '')
   const noteType = event === 'ORGANIZATIONAL_NOTE_CREATED' ? 'organizzativa' : event === 'PRIVATE_NOTE_CREATED' ? 'professionale riservata' : ''
   if (noteType && raw === 'Protected note entry') return `Registrazione di nota ${noteType}`
   if (noteType && raw === 'Protected note revision') return `Rettifica di nota ${noteType}`
+  if (row.actor === publicBookingActor) return publicBookingReasons[raw] ?? raw
   if (String(row.actor) === 'cc-automation-service@example.invalid') return systemReasons[raw] ?? raw
   return raw
 }
@@ -69,11 +82,16 @@ const referenceLabel = (row: Row) => {
   const kind = String(row.reference_doctype || '')
   if (['Sales Invoice', 'Purchase Invoice', 'Payment Entry'].includes(kind)) return name || '—'
   if (row.event_type === 'CENTER_MEMBERSHIP') return 'Accesso alla sede'
+  if (row.event_type === 'EXPENSE_ACCOUNT_CONFIGURED') {
+    const title = parse(row.after_state).label || parse(row.before_state).label
+    return typeof title === 'string' && title.trim() ? title : 'Categoria di spesa'
+  }
+  if (kind === 'CC Booking Confirmation') return 'Conferma del primo incontro'
   if (!name || /^SYNTHETIC[-_ ]|^CC-HTTP-|^[a-z0-9]{10}$|^[a-f0-9]{24,}$/i.test(name))
     return referenceKinds[kind] || 'Scheda collegata'
   return name
 }
-const authorLabel = (value: unknown) => value === 'Administrator' ? 'Amministratore' : auditActorName(value)
+const authorLabel = (value: unknown) => value === publicBookingActor ? 'Prenotazione pubblica' : value === 'Administrator' ? 'Amministratore' : auditActorName(value)
 const eventStamp = (value: unknown) => {
   const raw = String(value ?? '')
   return raw ? `${displayDate(raw)}${raw.length >= 16 ? ' · ' + raw.slice(11, 16) : ''}` : 'Data non disponibile'
@@ -197,7 +215,9 @@ const fieldLabels: Record<string, string> = {
   end_time: 'Ora fine',
   from_time: 'Ora inizio',
   to_time: 'Ora fine',
-  docstatus: 'Stato del documento',
+  docstatus: 'Stato del documento', label: 'Nome', mode: 'Modalità', director: 'Direttore',
+  cc_price_snapshot: 'Tariffa della seduta', cc_currency_snapshot: 'Valuta', cc_service_label: 'Servizio',
+  duration: 'Durata in minuti', price: 'Prezzo', state: 'Stato',
   amount_cents: 'Importo in centesimi', active: 'Attivo', enabled: 'Abilitato',
   payment_method: 'Metodo di pagamento', owner: 'Autore', name: 'Riferimento',
   from_state: 'Stato precedente', to_state: 'Nuovo stato', note_type: 'Tipo di nota'
@@ -223,6 +243,12 @@ const textValue = (key: string, value: unknown, event: string, present: boolean)
   if (typeof value === 'boolean') return value ? 'Sì' : 'No'
   if (typeof value === 'object') return 'Dati registrati: vedi dettagli tecnici'
   const text = String(value)
+  if (key === 'mode' && event.startsWith('PUBLIC_FIRST_MEETING_'))
+    return text === 'sede' ? 'In sede' : text === 'online' ? 'Online' : text
+  if (key === 'state' && event.startsWith('BOOKING_CONFIRMATION_')) {
+    const states: Record<string, string> = {Pending: 'In attesa', 'Simulated Sent': 'Invio simulato', Failed: 'Non riuscita', Sent: 'Inviata'}
+    return states[text] ?? 'Stato da verificare'
+  }
   if (key.includes('time') && /^\d\d:\d\d:\d\d$/.test(text)) return text.slice(0, 5)
   if (key.includes('date') && /^\d{4}-\d\d-\d\d/.test(text)) return displayDate(text)
   return text
@@ -253,6 +279,12 @@ export function AuditLog({ feedback }: { feedback: Feedback }) {
   const after = selected && !isSchedule ? parse(selected.after_state) : {}
   const changes = Array.from(new Set([...Object.keys(before), ...Object.keys(after)])).filter(key => JSON.stringify(before[key]) !== JSON.stringify(after[key]))
 
+  // The intake also records internal linkage and replay keys. Keep those values in
+  // the authorized diagnostics and show only the booking facts in the summary.
+  const bookingFields = ['mode', 'director', 'appointment_date', 'appointment_time', 'cc_service_label',
+    'duration', 'cc_price_snapshot', 'cc_currency_snapshot', 'price', 'state']
+  const visibleChanges = selected?.actor === publicBookingActor ? changes.filter(key => bookingFields.includes(key)) : changes
+  const diagnosticChanges = changes.filter(key => !visibleChanges.includes(key))
   useEffect(() => {
     if (!selected) return
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setSelected(null) }
@@ -278,6 +310,7 @@ export function AuditLog({ feedback }: { feedback: Feedback }) {
           <p>Tipo evento: {String(selected.event_type ?? '—')}</p><p>Riferimento originale: {String(selected.reference_name ?? '—')}</p>
           <p>Autore originale: {String(selected.actor ?? '—')}</p>
           <p>Tipo riferimento: {String(selected.reference_doctype ?? '—')}</p>
+          {diagnosticChanges.map(key => <p key={key}><b>{key}</b> · {JSON.stringify(before[key] ?? null)} → {JSON.stringify(after[key] ?? null)}</p>)}
         </details>
         {reasonName(selected) !== String(selected.reason ?? '—') && (
           <details>
@@ -291,10 +324,10 @@ export function AuditLog({ feedback }: { feedback: Feedback }) {
           scheduleDiff.status === 'empty' ? <p>Nessuna fascia oraria definita.</p> :
           scheduleDiff.status === 'identical' ? <p>Nessuna variazione di orario registrata.</p> :
           <div className="audit-changes">{scheduleDiff.changes.map(c => <div key={c.day}><strong>{c.dayItalian}</strong><p><span>Prima:</span> {c.beforeText}</p><p><span>Dopo:</span> {c.afterText}</p></div>)}</div>
-        ) : changes.length ? (
-          <div className="audit-changes">{changes.map(key => <div key={key}><strong>{label(key, String(selected.event_type ?? ''))}</strong><p><span>Prima:</span> {textValue(key, before[key], String(selected.event_type ?? ''), Object.prototype.hasOwnProperty.call(before, key))}</p><p><span>Dopo:</span> {textValue(key, after[key], String(selected.event_type ?? ''), Object.prototype.hasOwnProperty.call(after, key))}</p></div>)}</div>
+        ) : visibleChanges.length ? (
+          <div className="audit-changes">{visibleChanges.map(key => <div key={key}><strong>{label(key, String(selected.event_type ?? ''))}</strong><p><span>Prima:</span> {textValue(key, before[key], String(selected.event_type ?? ''), Object.prototype.hasOwnProperty.call(before, key))}</p><p><span>Dopo:</span> {textValue(key, after[key], String(selected.event_type ?? ''), Object.prototype.hasOwnProperty.call(after, key))}</p></div>)}</div>
         ) : (
-          <p>Dettaglio della modifica non disponibile in forma comparabile.</p>
+          <p>{diagnosticChanges.length ? 'I riferimenti della registrazione sono disponibili nei dettagli tecnici.' : 'Dettaglio della modifica non disponibile in forma comparabile.'}</p>
         )}
         <p className="scope-note">L’evento originale resta nel registro.</p>
       </div>

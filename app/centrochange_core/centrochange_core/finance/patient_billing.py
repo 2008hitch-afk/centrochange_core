@@ -313,7 +313,7 @@ def payment_configuration():
 
 @frappe.whitelist(methods=['POST'])
 @atomic
-def configure_payment_mode(name, account, reason, request_key, expected_account=None):
+def configure_payment_mode(name, account, reason, request_key, expected_account=None, display_label=None, expected_label=None):
     """Update a single company mapping. Previously posted payments retain their GL account."""
     from centrochange_core.finance.guards import require_finance_manager
     lock()
@@ -330,6 +330,11 @@ def configure_payment_mode(name, account, reason, request_key, expected_account=
         frappe.throw('Seleziona un conto banca o cassa EUR attivo della società.',frappe.PermissionError)
     marker=serialize({'key':key})
     payload=[name,account,expected_account or '',reason]
+    if display_label is not None:
+        if not isinstance(display_label, str) or len(display_label.strip()) > 100:
+            frappe.throw('Usa un nome operativo di massimo 100 caratteri.')
+        display_label = display_label.strip()
+        payload.extend([display_label, expected_label or ''])
     existing=frappe.db.get_value('CC Audit Event',{'event_type':'PAYMENT_MODE_MAPPED','before_state':marker},
                                  'after_state',for_update=True)
     if existing:
@@ -351,10 +356,16 @@ def configure_payment_mode(name, account, reason, request_key, expected_account=
         frappe.throw('Il conto è cambiato. Ricarica la configurazione prima di salvarla.')
     if mode.type in ('Cash','Bank') and mode.type!=bank.account_type:
         frappe.throw('Il tipo di conto deve corrispondere al tipo del metodo di pagamento.')
-    if matches:
-        matches[0].default_account=account
-    else:
-        mode.append('accounts',{'company':company,'default_account':account})
+    mapping = matches[0] if matches else mode.append('accounts', {'company': company})
+    mapping.default_account = account
+    if display_label is not None:
+        from centrochange_core.finance.catalog import payment_methods
+        previous_label = next((m['custom_label'] for m in payment_methods(company) if m['name'] == name), '')
+        if previous_label != (expected_label or ''):
+            frappe.throw('Il nome del metodo è cambiato. Riapri la configurazione prima di salvare.')
+        mapping.cc_payment_label = display_label
     mode.save(ignore_permissions=True)
+    if display_label is not None and any(m['needs_label'] for m in payment_methods(company) if m['name'] == mode.name):
+        frappe.throw('Scegli un nome distinto per questo metodo di pagamento.')
     append('PAYMENT_MODE_MAPPED',mode.doctype,mode.name,{'key':key},{'previous':previous,'payload':payload},reason)
     return {'name':mode.name,'account':account,'replay':False}

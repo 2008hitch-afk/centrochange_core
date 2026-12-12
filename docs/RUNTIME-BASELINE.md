@@ -1,5 +1,8 @@
 # Runtime UAT Centro Change
 
+La [ricevuta di rilascio qualità Premium #220](https://github.com/2008hitch-afk/centrochange_core/issues/220) identifica il commit, il digest e gli smoke della consegna. La tabella seguente documenta la baseline italiana utilizzata per il confronto e il rollback.
+
+
 Il 12 dicembre 2026 la UAT pre-consegna ha installato Finance sulla porta locale 8082. Sei servizi applicativi condividono un Site Frappe, un database gestionale e due Redis. [Stato operativo](STATUS.md) · [Registro di rilascio #215](https://github.com/2008hitch-afk/centrochange_core/issues/215).
 
 | Identità installata | Valore |

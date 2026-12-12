@@ -508,6 +508,37 @@ test('GOAL75: registro distingue note e motivi automatici preservando il testo l
   await expect(detail).toContainText('ORGANIZATIONAL_NOTE_CREATED')
 })
 
+test('Registro mostra il nome storico della categoria e distingue il servizio di prenotazione dai motivi dell’operatore', async ({page}) => {
+  await mock(page, [])
+  const service = 'cc-public-booking-service@example.invalid'
+  const base = {event_time: today+' 09:00:00', before_state: '{}', after_state: '{}'}
+  const events = [
+    {...base, event_type:'EXPENSE_ACCOUNT_CONFIGURED', actor:'manager@example.invalid', reference_doctype:'Account',
+      reference_name:'Software - CCDEV', reason:'Verifica costo annuale', after_state:JSON.stringify({label:'Abbonamenti del centro',active:true})},
+    {...base, event_type:'BOOKING_CONFIRMATION_QUEUED', actor:service, reference_doctype:'CC Booking Confirmation',
+      reference_name:'abcd123456', reason:'First-meeting confirmation stored without dispatch', after_state:JSON.stringify({appointment:'APP-private-id',state:'Pending'})},
+    {...base, event_type:'APPOINTMENT_BOOKED', actor:'manager@example.invalid', reference_name:'APP-1', reason:'First-meeting ingress'}
+  ]
+  await page.route('**/api/method/centrochange_core.security.audit_view.events*', route => route.fulfill({json:{message:{events,has_more:false}}}))
+  await page.goto('./#Registro%20modifiche')
+  const rows = page.locator('tbody tr')
+  await expect(rows.nth(0)).toContainText('Abbonamenti del centro')
+  await expect(rows.nth(0)).not.toContainText('CCDEV')
+  await expect(rows.nth(1)).toContainText('Prenotazione pubblica')
+  await expect(rows.nth(1)).toContainText('conservata senza invio')
+  await expect(rows.nth(1)).not.toContainText(service)
+  await expect(rows.nth(2)).toContainText('First-meeting ingress')
+  await rows.nth(0).click()
+  const detail = page.getByRole('dialog')
+  await expect(detail.locator('.detail-summary')).toContainText('Abbonamenti del centro')
+  await detail.getByText('Dettagli tecnici').click()
+  await expect(detail.getByText('Riferimento originale: Software - CCDEV')).toBeVisible()
+  await detail.getByRole('button',{name:'Chiudi'}).click()
+  await rows.nth(1).click()
+  await expect(detail.locator('.audit-changes')).toContainText('In attesa')
+  await expect(detail.locator('.audit-changes')).not.toContainText('APP-private-id')
+})
+
 test('Professionista: modifica operativa senza passare da Archivi', async ({ page }) => {
   await mock(page, [])
   await page.goto('./?practitioner=PR-001#Professionisti')

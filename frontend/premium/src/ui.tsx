@@ -153,9 +153,15 @@ export function DateInput({ value, onChange, required = false, onValidityChange,
     const updateAlignment = () => {
       if (!root.current) return
       const rect = root.current.getBoundingClientRect()
-      const width = Math.min(310, window.innerWidth - 28)
-      const left = Math.max(14, Math.min(rect.left, window.innerWidth - width - 14))
-      setCalendarOffset(left - rect.left)
+      const scale = rect.width / (root.current.offsetWidth || 1) || 1
+      const width = popover.current?.getBoundingClientRect().width || 310 * scale
+      const panel = root.current.closest('.panel, .modal, .drawer')?.getBoundingClientRect()
+      const leftEdge = Math.max(0, panel?.left ?? 0)
+      const rightEdge = Math.min(window.innerWidth, panel?.right ?? window.innerWidth)
+      const alignEnd = rect.left + width > rightEdge && rect.right - width >= leftEdge
+      const left = alignEnd ? rect.right - width : rect.left
+      const visibleLeft = Math.max(0, Math.min(left, window.innerWidth - width))
+      setCalendarOffset((visibleLeft - rect.left) / scale)
     }
     updateAlignment()
     window.addEventListener('resize', updateAlignment)

@@ -42,7 +42,7 @@ APPROVED_ADDED = {
     'centrochange_core/finance/payable_source.py',
     'centrochange_core/finance/pec_adapter.py',
     'centrochange_core/finance/receipt_posting.py',
-    'centrochange_core/public/premium/style-CfB-NIVD.js',
+    'centrochange_core/public/premium/style-DkguI4vW.js',
 }
 APPROVED_REMOVED = {
     'centrochange_core/finance/bank_trace_acceptance.py',
